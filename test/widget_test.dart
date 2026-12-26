@@ -132,6 +132,9 @@ void main() {
       await tap(find.text('Layers'));
       await tap(find.byTooltip('Backward'));
       await tap(find.text('Product 1'));
+      await tap(find.text('Inspector'));
+      expect(find.text('Brightness'),findsOneWidget);
+      await tap(find.text('Canvas'));
       await tap(find.text('Transform'));
       await tap(find.byType(Slider));
       await tap(find.text('Done'));
