@@ -49,14 +49,22 @@ void main() {
       expect(find.text('PNG'), findsOneWidget);
     },
   );
-  testWidgets('wide studio keeps assets and properties next to the artboard',(t)async{
-    t.view.physicalSize=const Size(1180,800);
-    t.view.devicePixelRatio=1;
+  testWidgets('wide studio keeps assets and properties next to the artboard', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1180, 800);
+    t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    await t.pumpWidget(ShadApp(themeMode:ThemeMode.dark,materialThemeBuilder:(_,_)=>studioTheme(),home:Editor(newProject())));
-    expect(find.text('PRODUCTS'),findsOneWidget);
-    expect(find.text('PROPERTIES'),findsOneWidget);
-    expect(find.text('ARTBOARD 01'),findsOneWidget);
+    await t.pumpWidget(
+      ShadApp(
+        themeMode: ThemeMode.dark,
+        materialThemeBuilder: (_, _) => studioTheme(),
+        home: Editor(newProject()),
+      ),
+    );
+    expect(find.text('PRODUCTS'), findsOneWidget);
+    expect(find.text('PROPERTIES'), findsOneWidget);
+    expect(find.text('ARTBOARD 01'), findsOneWidget);
   });
   testWidgets('open the offline home, library and settings', (t) async {
     final dir = Directory.systemTemp.createTempSync('home-');
@@ -133,7 +141,7 @@ void main() {
       await tap(find.byTooltip('Backward'));
       await tap(find.text('Product 1'));
       await tap(find.text('Inspector'));
-      expect(find.text('Brightness'),findsOneWidget);
+      expect(find.text('Brightness'), findsOneWidget);
       await tap(find.text('Canvas'));
       await tap(find.text('Transform'));
       await tap(find.byType(Slider));

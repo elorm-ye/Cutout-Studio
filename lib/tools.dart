@@ -281,6 +281,19 @@ void applyTemplate(Project p, int i) {
 }
 
 extension _Tools on _Editor {
+  void adjust(PosterLayer l, List<double> values) {
+    if (values.every((x) => x == 0)) return;
+    run(() async {
+      final path = await native.invokeMethod<String>('adjust', {
+        'path': l.cutout!.cutoutImage.path,
+        'values': values,
+      });
+      if (mounted) {
+        change(() => l.cutout = l.cutout!.copyWith(cutoutImage: File(path!)));
+      }
+    });
+  }
+
   void template(int i) {
     applyTemplate(p, i);
     selected = null;
@@ -307,7 +320,6 @@ extension _Tools on _Editor {
       if (result != null && mounted) change(() => l!.cutout = result);
       return;
     }
-    final values = List<double>.filled(7, 0);
     final snapshot = p.toJsonString();
     await showModalBottomSheet<void>(
       context: context,
@@ -652,46 +664,13 @@ extension _Tools on _Editor {
                         close();
                       },
                     ),
-                if (name == 'Adjust') ...[
-                  for (int i = 0; i < 7; i++)
-                    slider(
-                      [
-                        'Brightness',
-                        'Contrast',
-                        'Sharpness',
-                        'Exposure',
-                        'Saturation',
-                        'White balance',
-                        'Shadows',
-                      ][i],
-                      values[i],
-                      i == 2 ? 0 : -1,
-                      1,
-                      (v) => values[i] = v,
-                    ),
-                  FilledButton(
-                    onPressed: () {
+                if (name == 'Adjust')
+                  Adjustments(
+                    apply: (v) {
                       close();
-                      run(() async {
-                        final path = await native.invokeMethod<String>(
-                          'adjust',
-                          {
-                            'path': l!.cutout!.cutoutImage.path,
-                            'values': values,
-                          },
-                        );
-                        if (mounted) {
-                          change(
-                            () => l.cutout = l.cutout!.copyWith(
-                              cutoutImage: File(path!),
-                            ),
-                          );
-                        }
-                      });
+                      adjust(l!, v);
                     },
-                    child: const Text('Apply adjustments'),
                   ),
-                ],
               ],
             ),
           );

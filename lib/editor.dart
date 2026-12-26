@@ -278,13 +278,14 @@ class _Editor extends State<Editor> {
     dirty = true;
   });
   void choose(PosterLayer l) {
-    before = p.toJsonString();
+    before = null;
     startScale = l.scale;
     startAngle = l.rotation;
     setState(() => selected = l.id);
   }
 
   void drag(ScaleUpdateDetails d) {
+    before ??= p.toJsonString();
     final l = layer;
     if (l == null) return;
     setState(() {
@@ -307,7 +308,7 @@ class _Editor extends State<Editor> {
         (l.position.dx - x).abs() * fit < 6 ? x : l.position.dx,
         (l.position.dy - y).abs() * fit < 6 ? y : l.position.dy,
       );
-      record(before!);
+      if (before != null) record(before!);
       before = null;
     });
   }
@@ -448,8 +449,10 @@ class _Editor extends State<Editor> {
                       const LocalBadge(),
                     ],
                   )
-                : width >= 410
+                : width >= 405
                 ? const StudioBrand()
+                : width >= 360
+                ? const Icon(Icons.image_search_outlined, color: mint)
                 : null,
             titleSpacing: 0,
             actions: [
@@ -594,7 +597,11 @@ class _Editor extends State<Editor> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.spaceBetween,
                                         children: [
-                                          const Flexible(child:FittedBox(child:Text('ARTBOARD 01'))),
+                                          const Flexible(
+                                            child: FittedBox(
+                                              child: Text('ARTBOARD 01'),
+                                            ),
+                                          ),
                                           Text(
                                             '${p.canvasWidth} × ${p.canvasHeight}',
                                           ),
@@ -701,7 +708,7 @@ class _Editor extends State<Editor> {
                     ),
                   ),
                   if (!preview) ...[
-                    if (l==null||pan)
+                    if (l == null || pan)
                       Row(
                         children: [
                           const SizedBox(width: 12),
@@ -745,11 +752,15 @@ class _Editor extends State<Editor> {
                           ),
                         ],
                       ),
-                    if (l != null&&!pan)
+                    if (l != null && !pan)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          action('Clear selection',Icons.close,()=>setState(()=>selected=null)),
+                          action(
+                            'Clear selection',
+                            Icons.close,
+                            () => setState(() => selected = null),
+                          ),
                           Expanded(
                             child: Padding(
                               padding: const EdgeInsets.only(left: 14),
@@ -798,32 +809,33 @@ class _Editor extends State<Editor> {
                           ),
                         ],
                       ),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final e in {
-                            'Templates': Icons.dashboard_outlined,
-                            'Layout': Icons.grid_view,
-                            'Photos': Icons.add_photo_alternate_outlined,
-                            'Text': Icons.title,
-                            'Layers': Icons.layers_outlined,
-                            'Background': Icons.palette_outlined,
-                            if (l != null) 'Transform': Icons.rotate_right,
-                            if (l?.cutout != null) ...{
-                              'Refine': Icons.brush,
-                              'Adjust': Icons.tune,
-                            },
-                          }.entries)
-                            TextButton(
-                              onPressed: () => tool(e.key),
-                              child: Column(
-                                children: [Icon(e.value), Text(e.key)],
+                    if (!wide)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final e in {
+                              'Templates': Icons.dashboard_outlined,
+                              'Layout': Icons.grid_view,
+                              'Photos': Icons.add_photo_alternate_outlined,
+                              'Text': Icons.title,
+                              'Layers': Icons.layers_outlined,
+                              'Background': Icons.palette_outlined,
+                              if (l != null) 'Transform': Icons.rotate_right,
+                              if (l?.cutout != null) ...{
+                                'Refine': Icons.brush,
+                                'Adjust': Icons.tune,
+                              },
+                            }.entries)
+                              TextButton(
+                                onPressed: () => tool(e.key),
+                                child: Column(
+                                  children: [Icon(e.value), Text(e.key)],
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
                   ] else
                     const Padding(
                       padding: EdgeInsets.all(14),

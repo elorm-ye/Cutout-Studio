@@ -7,6 +7,7 @@ const mint = Color(0xff9cebc4),
     line = Color(0xff393f3c),
     muted = Color(0xffb3bdb8);
 const micro = TextStyle(
+  fontFamily: 'Inter',
   fontSize: 11,
   letterSpacing: 1.45,
   fontWeight: FontWeight.w600,
@@ -33,7 +34,13 @@ ThemeData studioTheme() {
     fontFamily: 'Inter',
     scaffoldBackgroundColor: panelColor,
     dividerColor: line,
-    iconTheme: const IconThemeData(size: 20),
+    iconTheme: const IconThemeData(size: 20, color: muted),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        foregroundColor: muted,
+        disabledForegroundColor: const Color(0xff646a66),
+      ),
+    ),
     appBarTheme: const AppBarTheme(
       centerTitle: false,
       backgroundColor: panelColor,
@@ -184,12 +191,23 @@ class ImportCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 14),
-            FittedBox(fit:BoxFit.scaleDown,child:ShadButton(
-              backgroundColor: mint,
-              foregroundColor: ink,
-              onPressed: onImport,
-              child: Text(home ? 'Create New Poster' : 'Import photos'),
-            )),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: ShadButton(
+                backgroundColor: mint,
+                foregroundColor: ink,
+                onPressed: onImport,
+                child: Text(
+                  home ? 'Create New Poster' : 'Import photos',
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: ink,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -457,7 +475,12 @@ extension _StudioPanels on _Editor {
           ),
           entry('Transform', Icons.open_with),
           if (l.cutout != null) ...[
-            entry('Adjust', Icons.tune),
+            const Divider(),
+            const Text(
+              'Adjustments',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            Adjustments(key: ValueKey(l.id), apply: (v) => adjust(l, v)),
             entry('Refine', Icons.brush_outlined),
           ],
         ] else
@@ -533,4 +556,65 @@ extension _StudioPanels on _Editor {
       ],
     );
   }
+}
+
+class Adjustments extends StatefulWidget {
+  final ValueChanged<List<double>> apply;
+  const Adjustments({required this.apply, super.key});
+  @override
+  State<Adjustments> createState() => _Adjustments();
+}
+
+class _Adjustments extends State<Adjustments> {
+  final values = List<double>.filled(7, 0);
+  static const labels = [
+    'Brightness',
+    'Contrast',
+    'Sharpness',
+    'Exposure',
+    'Saturation',
+    'White balance',
+    'Shadows',
+  ];
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (int i = 0; i < values.length; i++) ...[
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                labels[i],
+                style: const TextStyle(fontSize: 12, color: muted),
+              ),
+            ),
+            Text(
+              '${(values[i] * 100).round()}',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+        SliderTheme(
+          data: SliderTheme.of(context)
+              .copyWith(overlayShape: SliderComponentShape.noOverlay),
+          child: Slider(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            value: values[i],
+            min: i == 2 ? 0 : -1,
+            onChanged: (v) => setState(() => values[i] = v),
+          ),
+        ),
+      ],
+      const SizedBox(height: 8),
+      FilledButton(
+        onPressed: () {
+          widget.apply(List.of(values));
+          setState(() => values.fillRange(0, 7, 0));
+        },
+        child: const Text('Apply adjustments'),
+      ),
+    ],
+  );
 }
