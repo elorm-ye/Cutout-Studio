@@ -1,22 +1,49 @@
 <div align="center">
 
-# Cutout Studio
+<img src="docs/images/readme-hero.svg" alt="Cutout Studio — Offline background removal & product posters" width="100%">
 
-**Turn product photos into transparent cutouts and editable sales posters, entirely on Android.**
+<br>
 
-Android 10+ &nbsp; · &nbsp; Flutter &nbsp; · &nbsp; U²-NetP &nbsp; · &nbsp; No account or internet required
+<a href="https://github.com/elorm-ye/Cutout-Studio/releases/latest/download/cutout-studio.apk"><img src="docs/images/download-android.svg" alt="Download the latest Android APK" width="296"></a>
 
-[Screenshots](#screenshots) · [Make a poster](#make-a-poster) · [Build and install](#build-and-install) · [Privacy](#privacy-and-storage) · [Troubleshooting](#troubleshooting)
+[![Latest release](https://img.shields.io/github/v/release/elorm-ye/Cutout-Studio?style=flat-square&label=release)](https://github.com/elorm-ye/Cutout-Studio/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/elorm-ye/Cutout-Studio/total?style=flat-square&label=downloads)](https://github.com/elorm-ye/Cutout-Studio/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/elorm-ye/Cutout-Studio/ci.yml?branch=main&style=flat-square&label=build)](https://github.com/elorm-ye/Cutout-Studio/actions/workflows/ci.yml)
+[![Stars](https://img.shields.io/github/stars/elorm-ye/Cutout-Studio?style=flat-square&label=stars)](https://github.com/elorm-ye/Cutout-Studio/stargazers)
 
-<img src="docs/images/workflow.gif" width="864" alt="A sneaker cutout on a transparent canvas becomes an After Hours poster. The editor applies the Streetwear template, moves the sneaker and opens Preview.">
-
-*From a transparent cutout to a priced poster in the wide-screen editor.*
+[Features](#features) · [Install](#download--install) · [Screenshots](#screenshots) · [Build from source](#build-from-source) · [All releases](https://github.com/elorm-ye/Cutout-Studio/releases)
 
 </div>
 
-Cutout Studio is a Flutter app for retailers who photograph their own products. Import a batch of photos, remove backgrounds, arrange the products and save a design you can reopen for the next sale. Export a single cutout for a catalogue or a complete poster for social media.
+# Cutout Studio
 
-The segmentation model, inference engine and fonts ship in the APK. **The installed app has no Android Internet permission.** The first development build needs access to package repositories.
+Product photography made simple. Remove backgrounds from your shop photos, build a ready-to-post sales design, and keep your editable projects on your own device.
+
+**No subscription, account, internet connection or model download is required.** The AI model and fonts ship with the app. Android 10 or newer is required.
+
+## Download & install
+
+1. Tap **[Get the Android APK](https://github.com/elorm-ye/Cutout-Studio/releases/latest/download/cutout-studio.apk)** above or open [the latest release](https://github.com/elorm-ye/Cutout-Studio/releases/latest).
+2. On your Android phone, open the downloaded `cutout-studio.apk` file and follow Android's installation prompts. If asked, allow installs from your browser or file manager for this installation.
+3. Open **Cutout Studio** and select photos from your gallery.
+
+> **Preview builds:** The downloadable APK is an early test build, not a Google Play release. If a new build uses a different signing key, Android may require you to uninstall the old version first. Back up important data before uninstalling. Each release includes a SHA-256 checksum.
+
+If no APK is listed yet, the first build may still be running. Check [GitHub Actions](https://github.com/elorm-ye/Cutout-Studio/actions/workflows/ci.yml).
+
+## Features
+
+| Create | Refine | Publish |
+| --- | --- | --- |
+| Batch background removal using on-device U²-NetP | Restore or erase details with mask brushes; edits persist | Export transparent cutout PNGs or complete JPG/PNG posters |
+| Editable fashion and product templates | Move, resize, rotate and adjust colour | Instagram posts, stories, WhatsApp Status and custom sizes |
+| Automatic product layout | Add editable text, prices, backgrounds and textures | Save and reopen editable projects locally |
+
+## See it in action
+
+<p align="center">
+<img src="docs/images/workflow.gif" width="864" alt="An editable sneaker sales poster being composed in Cutout Studio">
+</p>
 
 ## Screenshots
 
@@ -83,9 +110,9 @@ To recreate the preview, choose **4:5 Portrait**, import a single product and se
 - **JPG** exports the poster with a white backing wherever the canvas is transparent.
 - **Cutout PNG** appears when a product is selected. It saves the cropped product image with transparency, without the poster background or text.
 
-## Build and install
+## Build from source
 
-This repository contains the Flutter source and bundled assets. APKs are excluded from Git. The commands below produce **debug builds** for testing. GitHub Actions runs analysis and tests and publishes a debug APK artifact for successful builds on the [Actions tab](https://github.com/elorm-ye/Cutout-Studio/actions).
+The downloadable build is produced by GitHub Actions. To develop locally, use the commands below. APKs are excluded from Git.
 
 ### Prerequisites
 
@@ -137,7 +164,7 @@ For example, on a 64-bit ARM phone:
 adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk
 ```
 
-Before publishing a release, configure [Android release signing](https://docs.flutter.dev/deployment/android#sign-the-app) with your own key. Keep signing credentials out of version control.
+For maintainers, see [Android releases and signing](docs/ANDROID_RELEASES.md). Keep production signing credentials out of version control.
 
 ## Privacy and storage
 

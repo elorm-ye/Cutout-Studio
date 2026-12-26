@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="326" viewBox="0 0 1120 326" role="img" aria-labelledby="title desc">
+<title id="title">Cutout Studio</title><desc id="desc">Offline background removal &amp; product posters</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#14201D"/><stop offset="1" stop-color="#101719"/></linearGradient><pattern id="check" width="22" height="22" patternUnits="userSpaceOnUse"><rect width="22" height="22" fill="#426052"/><path d="M0 0 H11 V11 H0Z M11 11 H22 V22 H11Z" fill="#527365"/></pattern></defs>
+<rect width="1120" height="326" rx="30" fill="url(#bg)"/>
+<circle cx="1020" cy="-50" r="260" fill="#2B6652" opacity=".16"/>
+<rect x="43" y="45" width="7" height="43" rx="3.5" fill="#73D6AE"/>
+<text x="66" y="63" font-family="Arial,sans-serif" font-weight="700" font-size="17" letter-spacing="3" fill="#73D6AE">MAKE THE PRODUCT STAND OUT.</text>
+<text x="66" y="148" font-family="Arial,sans-serif" font-weight="700" font-size="68" letter-spacing="-2" fill="#F3F7F3">Cutout Studio</text>
+<text x="69" y="194" font-family="Arial,sans-serif" font-size="22" fill="#B1C6BC">Offline background removal &amp; product posters</text>
+<path d="M68 234 H713" stroke="#2B6652" stroke-width="1"/>
+<text x="69" y="265" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2" fill="#73D6AE">ANDROID 10+   /   ON-DEVICE AI   /   NO ACCOUNT</text>
+<g transform="translate(803 46)"><rect x="9" y="11" width="220" height="233" rx="27" fill="#293e37" stroke="#507567"/>
+        <rect x="32" y="34" width="174" height="178" rx="14" fill="url(#check)" stroke="#5A8875" stroke-width="2"/>
+        <path d="M66 144 L93 126 L126 89 L152 103 L163 139 L185 148 Q195 152 195 164 L195 176 L56 176 Q45 171 54 157Z" fill="#73D6AE" stroke="#182720" stroke-width="3"/>
+        <path d="M58 174 H195" stroke="#F3F7F3" stroke-width="6" stroke-linecap="round"/>
+        <path d="M98 131 L143 111 M112 145 L150 128" stroke="#F3F7F3" stroke-width="4" stroke-linecap="round"/>
+        <path d="M44 58 V46 H56 M181 46 H193 V58 M44 188 V200 H56 M181 200 H193 V188" stroke="#F3F7F3" stroke-width="3" fill="none"/>
+        <circle cx="207" cy="29" r="21" fill="#73D6AE"/><path d="M197 29 l7 7 12 -14" fill="none" stroke="#14201D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+</svg>
