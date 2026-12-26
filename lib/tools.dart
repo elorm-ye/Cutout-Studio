@@ -11,12 +11,18 @@ class _Refine extends State<Refine> {
   double radius = .04, threshold = .5;
   bool restore = false, busy = false;
   final strokes = <List<double>>[];
+  int rendered = 0;
   late ProductCutout current = widget.product;
   Future<void> apply() async {
     setState(() => busy = true);
     try {
       final result = await cut(current.originalImage.path, threshold, strokes);
-      if (mounted) setState(() => current = result);
+      if (mounted) {
+        setState(() {
+          current = result;
+          rendered = strokes.length;
+        });
+      }
     } catch (e) {
       if (mounted) message(context, e);
     } finally {
@@ -87,11 +93,17 @@ class _Refine extends State<Refine> {
                                   rect.width * ratio,
                                   rect.height * ratio,
                                 ),
-                                child: Image.file(current.cutoutImage),
+                                child: Image.file(
+                                  current.cutoutImage,
+                                  fit: BoxFit.fill,
+                                ),
                               ),
                               if (!busy)
                                 CustomPaint(
-                                  painter: Brush(List.of(strokes), ratio),
+                                  painter: Brush(
+                                    strokes.skip(rendered).toList(),
+                                    ratio,
+                                  ),
                                 ),
                             ],
                           ),
@@ -113,6 +125,7 @@ class _Refine extends State<Refine> {
                   TextButton(
                     onPressed: () {
                       strokes.clear();
+                      rendered = 0;
                       threshold = .5;
                       apply();
                     },

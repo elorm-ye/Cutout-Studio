@@ -3,6 +3,8 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'
+    show LicenseRegistry, LicenseEntryWithLineBreaks;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -31,6 +33,18 @@ Project newProject() => Project(
 );
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    for (final file in [
+      'inter-OFL',
+      'playfairdisplay-OFL',
+      'U2Net-LICENSE',
+      'onnxruntime-LICENSE',
+    ]) {
+      yield LicenseEntryWithLineBreaks([
+        file.split('-').first,
+      ], await rootBundle.loadString('assets/$file.txt'));
+    }
+  });
   PaintingBinding.instance.imageCache.maximumSizeBytes = 48000000;
   runApp(
     const ShadApp(
@@ -293,7 +307,7 @@ class _Home extends State<Home> {
                 dimension: 48,
                 child: ColoredBox(
                   color: p.backgroundColor,
-                  child: FittedBox(child: art(p)),
+                  child: FittedBox(child: art(p, thumbnail: true)),
                 ),
               ),
               title: Text(p.name),

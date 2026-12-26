@@ -92,8 +92,14 @@ void main() {
       await tap(find.text('Done'));
       await tap(find.byTooltip('Center'));
       await tap(find.text('Refine'));
-      final mask=find.descendant(of:find.byType(Refine),matching:find.byType(Image));
-      expect(t.widgetList<Image>(mask).map((im)=>im.fit),everyElement(BoxFit.fill));
+      final mask = find.descendant(
+        of: find.byType(Refine),
+        matching: find.byType(Image),
+      );
+      expect(
+        t.widgetList<Image>(mask).map((im) => im.fit),
+        everyElement(BoxFit.fill),
+      );
       await tap(find.text('Restore'));
       await tap(find.text('Reset'));
       await tap(find.text('Apply'));

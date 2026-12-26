@@ -204,7 +204,8 @@ class MainActivity : FlutterActivity() {
         try {
             checkNotNull(contentResolver.openOutputStream(uri)).use {
                 if(jpg) {
-                    val image=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                    val image=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply { inMutable=true })
+                    Canvas(image).drawColor(Color.WHITE,PorterDuff.Mode.DST_OVER)
                     check(image.compress(Bitmap.CompressFormat.JPEG,96,it))
                     image.recycle()
                 } else it.write(bytes)

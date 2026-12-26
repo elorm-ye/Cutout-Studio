@@ -106,6 +106,7 @@ class Paper extends CustomPainter {
 
 Widget art(
   Project p, {
+  bool thumbnail = false,
   String? selected,
   void Function(PosterLayer)? select,
   void Function(ScaleUpdateDetails)? update,
@@ -151,6 +152,8 @@ Widget art(
                         child: l.cutout != null
                             ? Image.file(
                                 l.cutout!.cutoutImage,
+                                cacheWidth: thumbnail ? 128 : null,
+                                fit: BoxFit.fill,
                                 width: l.cutout!.cutoutSize.width,
                                 height: l.cutout!.cutoutSize.height,
                                 filterQuality: FilterQuality.high,
