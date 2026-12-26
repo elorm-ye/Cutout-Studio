@@ -224,7 +224,7 @@ class TemplateTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = kTemplates[i], chosen = project?.style == i;
     final image = project?.layers
-        .where((l) => l.cutout != null)
+        .where((l) => l.type == LayerType.product && l.cutout != null)
         .firstOrNull
         ?.cutout;
     final color = i == 5 ? Colors.white : const Color(0xff211f1a);
@@ -358,6 +358,12 @@ extension _StudioPanels on _Editor {
       const Text('PRODUCTS', style: micro),
       const SizedBox(height: 12),
       ImportCard(onImport: () => tool('Photos')),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () => tool('Overlay'),
+        icon: const Icon(Icons.image_outlined),
+        label: const Text('Add overlay'),
+      ),
       for (final l in p.layers.where((l) => l.cutout != null))
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -367,10 +373,12 @@ extension _StudioPanels on _Editor {
             width: 40,
             cacheWidth: 100,
           ),
-          title: Text('Product ${p.layers.indexOf(l) + 1}'),
-          subtitle: const Text(
-            'Background removed',
-            style: TextStyle(fontSize: 11),
+          title: Text(imageLayerLabel(p, l)),
+          subtitle: Text(
+            l.type == LayerType.overlay
+                ? 'Original background kept'
+                : 'Background removed',
+            style: const TextStyle(fontSize: 11),
           ),
           trailing: const Icon(Icons.check, size: 15, color: mint),
           onTap: () => rebuild(() {
@@ -424,8 +432,14 @@ extension _StudioPanels on _Editor {
                 width: 42,
                 cacheWidth: 128,
               ),
-              title: const Text('Product'),
-              subtitle: const Text('Transparent cutout'),
+              title: Text(
+                l.type == LayerType.overlay ? 'Image overlay' : 'Product',
+              ),
+              subtitle: Text(
+                l.type == LayerType.overlay
+                    ? 'Original background kept'
+                    : 'Transparent cutout',
+              ),
             )
           else
             Text(l.text, style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -481,7 +495,8 @@ extension _StudioPanels on _Editor {
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
             Adjustments(key: ValueKey(l.id), apply: (v) => adjust(l, v)),
-            entry('Refine', Icons.brush_outlined),
+            if (l.type == LayerType.product)
+              entry('Refine', Icons.brush_outlined),
           ],
         ] else
           const Text(

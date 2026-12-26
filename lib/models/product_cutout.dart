@@ -161,9 +161,10 @@ class ProductCutout {
   }
 }
 
-enum LayerType { product, text }
+// Append new layer types so existing serialized indices remain valid.
+enum LayerType { product, text, overlay }
 
-/// A layer on the poster canvas — either a product cutout or a text object.
+/// A poster layer: a product cutout, text, or an unsegmented image overlay.
 class PosterLayer {
   String id;
   LayerType type;
@@ -174,7 +175,7 @@ class PosterLayer {
   bool flipHorizontal;
   bool flipVertical;
 
-  // Product layer fields
+  // Shared image data for products and overlays. Overlay bounds cover the full image.
   ProductCutout? cutout;
 
   // Text layer fields

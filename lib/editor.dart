@@ -2,7 +2,9 @@ part of 'main.dart';
 
 void arrange(Project p, int mode) {
   p.layout = mode;
-  final products = p.layers.where((l) => l.cutout != null).toList();
+  final products = p.layers
+      .where((l) => l.type == LayerType.product && l.cutout != null)
+      .toList();
   if (products.isEmpty) return;
   final w = p.canvasWidth.toDouble(), h = p.canvasHeight.toDouble();
   final pad = min(w, h) * p.margin;
@@ -59,6 +61,22 @@ void arrange(Project p, int mode) {
     );
   }
 }
+
+/// Append independent overlays above the existing art without reflowing products.
+void addOverlayLayers(Project p, List<PosterLayer> items) {
+  final w = p.canvasWidth.toDouble(), h = p.canvasHeight.toDouble();
+  for (final (i, l) in items.indexed) {
+    final size = l.cutout!.cutoutSize;
+    // Fit a useful initial size while keeping the complete image visible.
+    l.scale = min(1.0, min(w * .4 / size.width, h * .4 / size.height));
+    final shift = min(i * 24.0, min(w, h) * .12);
+    l.position = Offset(w / 2 + shift, h / 2 + shift);
+    p.layers.add(l);
+  }
+}
+
+String imageLayerLabel(Project p, PosterLayer l) =>
+    '${l.type == LayerType.overlay ? 'Overlay' : 'Product'} ${p.layers.indexOf(l) + 1}';
 
 class Paper extends CustomPainter {
   final int texture;
@@ -398,7 +416,7 @@ class _Editor extends State<Editor> {
 
   Future<void> export(String type) async {
     late Uint8List bytes;
-    if (type == 'Cutout PNG') {
+    if (type == 'Cutout PNG' || type == 'Overlay PNG') {
       bytes = await layer!.cutout!.cutoutImage.readAsBytes();
     } else {
       setState(() {
@@ -415,7 +433,7 @@ class _Editor extends State<Editor> {
             onError: (e, _) => failure = e,
           );
           if (failure != null) {
-            throw StateError('Could not load product: $failure');
+            throw StateError('Could not load image: $failure');
           }
         }
       }
@@ -535,7 +553,10 @@ class _Editor extends State<Editor> {
                   for (final t in [
                     'PNG',
                     'JPG',
-                    if (l?.cutout != null) 'Cutout PNG',
+                    if (l?.type == LayerType.product && l?.cutout != null)
+                      'Cutout PNG',
+                    if (l?.type == LayerType.overlay && l?.cutout != null)
+                      'Overlay PNG',
                   ])
                     PopupMenuItem(value: t, child: Text(t)),
                 ],
@@ -797,7 +818,7 @@ class _Editor extends State<Editor> {
                               child: Text(
                                 l.cutout == null
                                     ? 'Text layer'
-                                    : 'Product ${p.layers.indexOf(l) + 1}',
+                                    : imageLayerLabel(p, l),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -848,14 +869,15 @@ class _Editor extends State<Editor> {
                               'Templates': Icons.dashboard_outlined,
                               'Layout': Icons.grid_view,
                               'Photos': Icons.add_photo_alternate_outlined,
+                              'Overlay': Icons.image_outlined,
                               'Text': Icons.title,
                               'Layers': Icons.layers_outlined,
                               'Background': Icons.palette_outlined,
                               if (l != null) 'Transform': Icons.rotate_right,
-                              if (l?.cutout != null) ...{
+                              if (l?.type == LayerType.product &&
+                                  l?.cutout != null)
                                 'Refine': Icons.brush,
-                                'Adjust': Icons.tune,
-                              },
+                              if (l?.cutout != null) 'Adjust': Icons.tune,
                             }.entries)
                               TextButton(
                                 onPressed: () => tool(e.key),
