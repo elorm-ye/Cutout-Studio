@@ -13,6 +13,26 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('mobile studio switches panels and loads an editable portrait design',(t)async{
+    t.view.physicalSize=const Size(360,760);
+    t.view.devicePixelRatio=1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(home:Editor(newProject())));
+    Future<void> tap(String label)async{
+      await t.tap(find.text(label).first);
+      await t.pumpAndSettle();
+    }
+    await tap('Assets');
+    await tap('Streetwear');
+    expect(find.text('AFTER HOURS'),findsOneWidget);
+    expect(find.text('GHC 250'),findsOneWidget);
+    await tap('Inspector');
+    expect(find.text('Poster'),findsOneWidget);
+    await tap('Canvas');
+    expect(find.text('Ready to edit'),findsOneWidget);
+    await tap('Export');
+    expect(find.text('PNG'),findsOneWidget);
+  });
   testWidgets('open the offline home, library and settings', (t) async {
     final dir = Directory.systemTemp.createTempSync('home-');
     addTearDown(() => dir.deleteSync(recursive: true));
