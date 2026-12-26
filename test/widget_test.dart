@@ -1,30 +1,38 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:flutter/material.dart';
 import 'package:cutout_studio/main.dart';
+import 'package:cutout_studio/models/project.dart';
+import 'package:cutout_studio/models/product_cutout.dart';
+import 'dart:io';
 
-void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
-  });
+void main(){
+ test('mixed product bounds fit the canvas without overlap after reload',(){
+ for(final mode in [0,1,2]){
+ final p=newProject();
+ for(int i=1;i<9;i++){
+ final size=Size(120*i.toDouble(),600);
+ p.layers.add(PosterLayer(id:'$i',type:LayerType.product,position:Offset.zero,cutout:ProductCutout(id:'$i',originalImage:File('src'),cutoutImage:File('png'),originalSize:size,cutoutSize:size,productBounds:Offset.zero & size)));
+ }
+ arrange(p,mode);
+ final boxes=<Rect>[];
+ for(final l in Project.fromJsonString(p.toJsonString()).layers){
+ final s=l.cutout!.cutoutSize*l.scale;
+ final box=Rect.fromCenter(center:l.position,width:s.width,height:s.height);
+ expect(boxes.any(box.overlaps),false);
+ expect(box.left,greaterThan(0));expect(box.right,lessThan(1080));
+ expect(box.top,greaterThan(0));expect(box.bottom,lessThan(1080));
+ boxes.add(box);
+ }
+ }
+ });
+ testWidgets('apply a template, undo and redo',(t)async{
+ await t.pumpWidget(MaterialApp(home:Editor(newProject())));
+ await t.tap(find.text('Templates'));await t.pumpAndSettle();
+ await t.tap(find.text('Minimal Beige'));await t.pumpAndSettle();
+ expect(find.text('NEW COLLECTION'),findsOneWidget);
+ await t.tap(find.byTooltip('Undo'));await t.pumpAndSettle();
+ expect(find.text('NEW COLLECTION'),findsNothing);
+ await t.tap(find.byTooltip('Redo'));await t.pumpAndSettle();
+ expect(find.text('NEW COLLECTION'),findsOneWidget);
+ });
 }
