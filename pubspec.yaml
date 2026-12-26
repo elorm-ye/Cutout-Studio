@@ -19,6 +19,9 @@ flutter:
   assets:
     - assets/
   fonts:
+    - family: Anton
+      fonts:
+        - asset: assets/Anton.ttf
     - family: Inter
       fonts:
         - asset: assets/Inter.ttf

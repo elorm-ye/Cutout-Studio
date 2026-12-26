@@ -10,7 +10,12 @@ void arrange(Project p, int mode) {
   final reserved = p.style >= 0;
   final area = Rect.fromLTRB(
     pad,
-    pad + (reserved ? h * .15 : 0),
+    pad +
+        (p.style == 7
+            ? h * .265
+            : reserved
+            ? h * .15
+            : 0),
     w - pad,
     h - pad - (reserved ? h * .11 : 0),
   );
@@ -123,6 +128,16 @@ Widget art(
         children: [
           if (p.texture != 0)
             Positioned.fill(child: CustomPaint(painter: Paper(p.texture))),
+          if (p.style == 7)
+            Positioned(
+              top: h * .86,
+              left: w * .065,
+              right: w * .065,
+              child: ColoredBox(
+                color: const Color(0xff514b40),
+                child: SizedBox(height: w * .002),
+              ),
+            ),
           for (final l in p.layers)
             Positioned(
               left: l.position.dx,
@@ -144,7 +159,7 @@ Widget art(
                         decoration: BoxDecoration(
                           border: selected == l.id
                               ? Border.all(
-                                  color: Colors.blue,
+                                  color: const Color(0xff4da981),
                                   width: 4 / l.scale,
                                 )
                               : null,
@@ -161,7 +176,18 @@ Widget art(
                                     const Icon(Icons.broken_image),
                               )
                             : SizedBox(
-                                width: w * .88,
+                                width:
+                                    w *
+                                    (p.style == 7
+                                        ? switch (l.id) {
+                                            'caption0' ||
+                                            'caption4' ||
+                                            'caption5' => .48,
+                                            'caption1' => .19,
+                                            'caption6' => .26,
+                                            _ => .88,
+                                          }
+                                        : .88),
                                 child: Text(
                                   l.text,
                                   textScaler: TextScaler.noScaling,
@@ -196,6 +222,25 @@ class Editor extends StatefulWidget {
 }
 
 class _Editor extends State<Editor> {
+  int panel = 1;
+  bool dots = true;
+  void zoomBy(double step) {
+    final now = zoom.value.getMaxScaleOnAxis();
+    final scale = (now + step).clamp(1.0, 6.0);
+    final size = viewer.currentContext?.size ?? Size.zero;
+    setState(
+      () => zoom.value = Matrix4.identity()
+        ..translateByDouble(
+          size.width * (1 - scale) / 2,
+          size.height * (1 - scale) / 2,
+          0,
+          1,
+        )
+        ..scaleByDouble(scale, scale, 1, 1),
+    );
+  }
+
+  final viewer = GlobalKey();
   void rebuild(VoidCallback fn) => setState(fn);
   late Project p = Project.fromJsonString(widget.initial.toJsonString());
   String? selected;
@@ -367,6 +412,16 @@ class _Editor extends State<Editor> {
   @override
   Widget build(BuildContext context) {
     final l = layer;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 960;
+    final ratio = p.canvasWidth / p.canvasHeight;
+    final label = ratio == .8
+        ? '4:5 Portrait'
+        : ratio == 1
+        ? '1:1 Square'
+        : ratio == 9 / 16
+        ? '9:16 Story'
+        : 'Custom';
     final editing = !preview && !pan;
     return PopScope(
       canPop: false,
@@ -378,6 +433,24 @@ class _Editor extends State<Editor> {
         child: Scaffold(
           appBar: AppBar(
             leading: action('Back', Icons.arrow_back, leave),
+            leadingWidth: 40,
+            title: wide
+                ? Row(
+                    children: [
+                      const SizedBox(width: 205, child: StudioBrand()),
+                      Expanded(
+                        child: Text(
+                          p.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      ),
+                      const LocalBadge(),
+                    ],
+                  )
+                : width >= 410
+                ? const StudioBrand()
+                : null,
             titleSpacing: 0,
             actions: [
               if (!preview) ...[
@@ -400,7 +473,31 @@ class _Editor extends State<Editor> {
               ),
               PopupMenuButton<String>(
                 tooltip: 'Export',
-                icon: const Icon(Icons.download),
+                child: Container(
+                  margin: const EdgeInsets.only(right: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: mint,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.download, size: 17, color: ink),
+                      if (width >= 330)
+                        const Text(
+                          ' Export',
+                          style: TextStyle(
+                            color: ink,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
                 onSelected: (s) => run(() => export(s)),
                 itemBuilder: (_) => [
                   for (final t in [
@@ -414,180 +511,327 @@ class _Editor extends State<Editor> {
             ],
           ),
           body: SafeArea(
-            child: Column(
-              children: [
-                if (working) const LinearProgressIndicator(),
-                Expanded(
-                  child: ColoredBox(
-                    color: const Color(0xffe5e5e5),
-                    child: LayoutBuilder(
-                      builder: (c, b) {
-                        fit =
-                            min(
-                              b.maxWidth / p.canvasWidth,
-                              b.maxHeight / p.canvasHeight,
-                            ) *
-                            .94 *
-                            zoom.value.getMaxScaleOnAxis();
-                        return InteractiveViewer(
-                          transformationController: zoom,
-                          onInteractionUpdate: (_) => setState(() {}),
-                          panEnabled: pan,
-                          scaleEnabled: pan,
-                          minScale: 1,
-                          maxScale: 6,
-                          child: Center(
-                            child: FractionallySizedBox(
-                              widthFactor: .94,
-                              heightFactor: .94,
-                              child: FittedBox(
-                                child: SizedBox(
-                                  width: p.canvasWidth.toDouble(),
-                                  height: p.canvasHeight.toDouble(),
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      if (p.backgroundColor.a == 0)
-                                        CustomPaint(painter: Paper(0)),
-                                      RepaintBoundary(
-                                        key: capture,
-                                        child: IgnorePointer(
-                                          ignoring: !editing,
-                                          child: art(
-                                            p,
-                                            selected: editing ? selected : null,
-                                            select: choose,
-                                            update: drag,
-                                            end: finish,
-                                          ),
-                                        ),
+            child: frame(
+              Column(
+                children: [
+                  if (working) const LinearProgressIndicator(),
+                  if (!preview)
+                    Row(
+                      children: [
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 3,
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              backgroundColor: field,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () => tool('Canvas'),
+                            iconAlignment: IconAlignment.end,
+                            icon: const Icon(Icons.expand_more, size: 16),
+                            label: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        const Spacer(flex: 1),
+                        action(
+                          'Layouts',
+                          Icons.view_quilt_outlined,
+                          () => tool('Layout'),
+                        ),
+                        action('Add text', Icons.title, () => tool('Text')),
+                        action(
+                          'Toggle grid',
+                          dots ? Icons.grid_on : Icons.grid_off,
+                          () => setState(() => dots = !dots),
+                        ),
+                      ],
+                    ),
+                  Expanded(
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: field,
+                        border: Border.symmetric(
+                          horizontal: BorderSide(color: line),
+                        ),
+                      ),
+                      child: CustomPaint(
+                        painter: dots && !preview ? const GridDots() : null,
+                        child: LayoutBuilder(
+                          builder: (c, b) {
+                            fit =
+                                min(
+                                  b.maxWidth / p.canvasWidth,
+                                  b.maxHeight / p.canvasHeight,
+                                ) *
+                                .89 *
+                                zoom.value.getMaxScaleOnAxis();
+                            final displayWidth =
+                                min(b.maxWidth, b.maxHeight * ratio) * .89;
+                            return Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (!preview &&
+                                    displayWidth > 135 &&
+                                    zoom.value.getMaxScaleOnAxis() == 1)
+                                  Positioned(
+                                    top: max(
+                                      0,
+                                      (b.maxHeight - displayWidth / ratio) / 2 -
+                                          19,
+                                    ),
+                                    width: displayWidth,
+                                    left: (b.maxWidth - displayWidth) / 2,
+                                    child: DefaultTextStyle(
+                                      style: micro.copyWith(
+                                        fontSize: 9,
+                                        letterSpacing: 1.1,
                                       ),
-                                      if (editing &&
-                                          l != null &&
-                                          before != null)
-                                        IgnorePointer(
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Flexible(child:FittedBox(child:Text('ARTBOARD 01'))),
+                                          Text(
+                                            '${p.canvasWidth} × ${p.canvasHeight}',
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                InteractiveViewer(
+                                  key: viewer,
+                                  transformationController: zoom,
+                                  onInteractionUpdate: (_) => setState(() {}),
+                                  panEnabled: pan,
+                                  scaleEnabled: pan,
+                                  minScale: 1,
+                                  maxScale: 6,
+                                  child: Center(
+                                    child: FractionallySizedBox(
+                                      widthFactor: .89,
+                                      heightFactor: .89,
+                                      child: FittedBox(
+                                        child: Container(
+                                          decoration: const BoxDecoration(
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black38,
+                                                blurRadius: 45,
+                                                offset: Offset(0, 18),
+                                              ),
+                                            ],
+                                          ),
+                                          width: p.canvasWidth.toDouble(),
+                                          height: p.canvasHeight.toDouble(),
                                           child: Stack(
+                                            fit: StackFit.expand,
                                             children: [
-                                              if ((l.position.dx -
-                                                              p.canvasWidth / 2)
-                                                          .abs() *
-                                                      fit <
-                                                  6)
-                                                const Center(
-                                                  child: VerticalDivider(
-                                                    color: Colors.blue,
+                                              if (p.backgroundColor.a == 0)
+                                                ColoredBox(
+                                                  color: const Color(
+                                                    0xfff4f4f4,
+                                                  ),
+                                                  child: CustomPaint(
+                                                    painter: Paper(0),
                                                   ),
                                                 ),
-                                              if ((l.position.dy -
-                                                              p.canvasHeight /
-                                                                  2)
-                                                          .abs() *
-                                                      fit <
-                                                  6)
-                                                const Center(
-                                                  child: Divider(
-                                                    color: Colors.blue,
+                                              RepaintBoundary(
+                                                key: capture,
+                                                child: IgnorePointer(
+                                                  ignoring: !editing,
+                                                  child: art(
+                                                    p,
+                                                    selected: editing
+                                                        ? selected
+                                                        : null,
+                                                    select: choose,
+                                                    update: drag,
+                                                    end: finish,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (editing &&
+                                                  l != null &&
+                                                  before != null)
+                                                IgnorePointer(
+                                                  child: Stack(
+                                                    children: [
+                                                      if ((l.position.dx -
+                                                                      p.canvasWidth /
+                                                                          2)
+                                                                  .abs() *
+                                                              fit <
+                                                          6)
+                                                        const Center(
+                                                          child:
+                                                              VerticalDivider(
+                                                                color: mint,
+                                                              ),
+                                                        ),
+                                                      if ((l.position.dy -
+                                                                      p.canvasHeight /
+                                                                          2)
+                                                                  .abs() *
+                                                              fit <
+                                                          6)
+                                                        const Center(
+                                                          child: Divider(
+                                                            color: mint,
+                                                          ),
+                                                        ),
+                                                    ],
                                                   ),
                                                 ),
                                             ],
                                           ),
                                         ),
-                                    ],
+                                      ),
+                                    ),
                                   ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (!preview) ...[
+                    if (l==null||pan)
+                      Row(
+                        children: [
+                          const SizedBox(width: 12),
+                          const Icon(Icons.circle, size: 7, color: mint),
+                          const SizedBox(width: 7),
+                          const Expanded(
+                            child: Text(
+                              'Ready to edit',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: mint, fontSize: 12),
+                            ),
+                          ),
+                          action(
+                            pan ? 'Move layers' : 'Zoom and pan',
+                            pan ? Icons.touch_app : Icons.pan_tool_outlined,
+                            () => setState(() => pan = !pan),
+                          ),
+                          action(
+                            'Zoom out',
+                            Icons.remove,
+                            zoom.value.getMaxScaleOnAxis() <= 1
+                                ? null
+                                : () => zoomBy(-.25),
+                          ),
+                          Text(
+                            '${(zoom.value.getMaxScaleOnAxis() * 100).round()}%',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          action(
+                            'Zoom in',
+                            Icons.add,
+                            zoom.value.getMaxScaleOnAxis() >= 6
+                                ? null
+                                : () => zoomBy(.25),
+                          ),
+                          action(
+                            'Fit canvas',
+                            Icons.fit_screen_outlined,
+                            () => zoomBy(-6),
+                          ),
+                        ],
+                      ),
+                    if (l != null&&!pan)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          action('Clear selection',Icons.close,()=>setState(()=>selected=null)),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 14),
+                              child: Text(
+                                l.cutout == null
+                                    ? 'Text layer'
+                                    : 'Product ${p.layers.indexOf(l) + 1}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: mint,
                                 ),
                               ),
                             ),
                           ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                if (!preview) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      action(
-                        pan ? 'Move layers' : 'Zoom and pan',
-                        pan ? Icons.touch_app : Icons.pan_tool_outlined,
-                        () => setState(() => pan = !pan),
-                      ),
-                      Flexible(
-                        child: TextButton(
-                          onPressed: () =>
-                              setState(() => zoom.value = Matrix4.identity()),
-                          child: FittedBox(
-                            child: Text('${p.canvasWidth} × ${p.canvasHeight}'),
-                          ),
-                        ),
-                      ),
-                      if (l != null) ...[
-                        action(
-                          'Center',
-                          Icons.center_focus_strong,
-                          () => change(
-                            () => l.position = Offset(
-                              p.canvasWidth / 2,
-                              p.canvasHeight / 2,
+                          action(
+                            'Center',
+                            Icons.center_focus_strong,
+                            () => change(
+                              () => l.position = Offset(
+                                p.canvasWidth / 2,
+                                p.canvasHeight / 2,
+                              ),
                             ),
                           ),
-                        ),
-                        action(
-                          'Duplicate',
-                          Icons.copy,
-                          () => change(() {
-                            final copy = l.copyWith(
-                              id: id(),
-                              position: l.position + const Offset(24, 24),
-                            );
-                            p.layers.add(copy);
-                            selected = copy.id;
-                          }),
-                        ),
-                        action(
-                          'Delete',
-                          Icons.delete_outline,
-                          () => change(() {
-                            p.layers.remove(l);
-                            selected = null;
-                          }),
-                        ),
-                      ],
-                    ],
-                  ),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final e in {
-                          'Templates': Icons.dashboard_outlined,
-                          'Layout': Icons.grid_view,
-                          'Photos': Icons.add_photo_alternate_outlined,
-                          'Text': Icons.title,
-                          'Layers': Icons.layers_outlined,
-                          'Background': Icons.palette_outlined,
-                          'Canvas': Icons.aspect_ratio,
-                          if (l != null) 'Transform': Icons.rotate_right,
-                          if (l?.cutout != null) ...{
-                            'Refine': Icons.brush,
-                            'Adjust': Icons.tune,
-                          },
-                        }.entries)
-                          TextButton(
-                            onPressed: () => tool(e.key),
-                            child: Column(
-                              children: [Icon(e.value), Text(e.key)],
-                            ),
+                          action(
+                            'Duplicate',
+                            Icons.copy,
+                            () => change(() {
+                              final copy = l.copyWith(
+                                id: id(),
+                                position: l.position + const Offset(24, 24),
+                              );
+                              p.layers.add(copy);
+                              selected = copy.id;
+                            }),
                           ),
-                      ],
+                          action(
+                            'Delete',
+                            Icons.delete_outline,
+                            () => change(() {
+                              p.layers.remove(l);
+                              selected = null;
+                            }),
+                          ),
+                        ],
+                      ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final e in {
+                            'Templates': Icons.dashboard_outlined,
+                            'Layout': Icons.grid_view,
+                            'Photos': Icons.add_photo_alternate_outlined,
+                            'Text': Icons.title,
+                            'Layers': Icons.layers_outlined,
+                            'Background': Icons.palette_outlined,
+                            if (l != null) 'Transform': Icons.rotate_right,
+                            if (l?.cutout != null) ...{
+                              'Refine': Icons.brush,
+                              'Adjust': Icons.tune,
+                            },
+                          }.entries)
+                            TextButton(
+                              onPressed: () => tool(e.key),
+                              child: Column(
+                                children: [Icon(e.value), Text(e.key)],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                ] else
-                  const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Text('Preview • Tap download to export'),
-                  ),
-              ],
+                  ] else
+                    const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Text('Preview • Tap download to export'),
+                    ),
+                ],
+              ),
+              wide,
             ),
           ),
         ),

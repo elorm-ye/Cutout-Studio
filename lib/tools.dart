@@ -206,49 +206,85 @@ Future<String?> prompt(BuildContext context, String title, String value) {
   );
 }
 
-extension _Tools on _Editor {
-  void template(int i) {
-    final t = kTemplates[i];
-    final dark = t.backgroundColor.computeLuminance() < .3;
-    p.style = i;
-    p.backgroundColor = t.backgroundColor;
-    p.texture = [0, 3, 0, 1, 2, 3, 1, 0][i];
-    p.layers.removeWhere((l) => l.id.startsWith('caption'));
-    p.margin = [.07, .09, .055, .08, .04, .1, .055, .04][i];
-    for (int j = 0; j < t.sampleTexts.length; j++) {
-      final size =
-          p.canvasWidth *
-          (j == 0 ? [.069, .064, .082, .045, .062, .056, .073, .089][i] : .032);
+void applyTemplate(Project p, int i) {
+  final t = kTemplates[i];
+  final dark = t.backgroundColor.computeLuminance() < .3;
+  p.style = i;
+  p.backgroundColor = t.backgroundColor;
+  p.texture = [0, 3, 0, 1, 2, 3, 1, 0][i];
+  p.layers.removeWhere((l) => l.id.startsWith('caption'));
+  p.margin = [.07, .09, .055, .08, .04, .1, .055, .04][i];
+  if (i == 7) {
+    final w = p.canvasWidth.toDouble(), h = p.canvasHeight.toDouble();
+    const specs = [
+      (.31, .075, .023, .003),
+      (.835, .075, .023, .003),
+      (.5, .17, .151, -.002),
+      (.5, .275, .021, .009),
+      (.31, .915, .025, .001),
+      (.31, .947, .016, .002),
+      (.8, .924, .061, 0.0),
+    ];
+    for (final (j, s) in specs.indexed) {
       p.layers.add(
         PosterLayer(
           id: 'caption$j',
           type: LayerType.text,
           text: t.sampleTexts[j],
-          fontSize: size,
-          position: Offset(
-            p.canvasWidth / 2,
-            p.canvasHeight * (j == 0 ? .105 : .91),
-          ),
-          fontFamily: j == 0 && [0, 1, 3, 5].contains(i) ? 'Playfair' : 'Inter',
-          fontWeight: [2, 6, 7].contains(i)
-              ? FontWeight.bold
-              : FontWeight.normal,
-          letterSpacing:
-              p.canvasWidth *
-              (j == 1
-                  ? .006
-                  : i == 7
-                  ? -.003
-                  : .001),
-          textAlign: [4, 6, 7].contains(i) ? TextAlign.left : TextAlign.center,
-          textColor: dark
-              ? (i == 5 ? const Color(0xffe5cea3) : Colors.white)
-              : const Color(0xff191815),
+          position: Offset(w * s.$1, h * s.$2),
+          fontFamily: j == 2 || j == 6 ? 'Anton' : 'Inter',
+          textAlign: [0, 4, 5].contains(j)
+              ? TextAlign.left
+              : j == 1 || j == 6
+              ? TextAlign.right
+              : TextAlign.center,
+          fontSize: min(w, h * .85) * s.$3,
+          letterSpacing: w * s.$4,
+          textColor: const Color(0xff26241f),
         ),
       );
     }
+    arrange(p, 0);
+    return;
+  }
+  for (int j = 0; j < t.sampleTexts.length; j++) {
+    final size =
+        p.canvasWidth *
+        (j == 0 ? [.069, .064, .082, .045, .062, .056, .073, .089][i] : .032);
+    p.layers.add(
+      PosterLayer(
+        id: 'caption$j',
+        type: LayerType.text,
+        text: t.sampleTexts[j],
+        fontSize: size,
+        position: Offset(
+          p.canvasWidth / 2,
+          p.canvasHeight * (j == 0 ? .105 : .91),
+        ),
+        fontFamily: j == 0 && [0, 1, 3, 5].contains(i) ? 'Playfair' : 'Inter',
+        fontWeight: [2, 6, 7].contains(i) ? FontWeight.bold : FontWeight.normal,
+        letterSpacing:
+            p.canvasWidth *
+            (j == 1
+                ? .006
+                : i == 7
+                ? -.003
+                : .001),
+        textAlign: [4, 6, 7].contains(i) ? TextAlign.left : TextAlign.center,
+        textColor: dark
+            ? (i == 5 ? const Color(0xffe5cea3) : Colors.white)
+            : const Color(0xff191815),
+      ),
+    );
+  }
+  arrange(p, [0, 1, 0, 1, 2, 0, 2, 1][i]);
+}
+
+extension _Tools on _Editor {
+  void template(int i) {
+    applyTemplate(p, i);
     selected = null;
-    arrange(p, [0, 1, 0, 1, 2, 0, 2, 1][i]);
+    panel = 1;
   }
 
   Future<void> tool(String name) async {
@@ -513,7 +549,7 @@ extension _Tools on _Editor {
                     ),
                     Wrap(
                       children: [
-                        for (final font in ['Inter', 'Playfair'])
+                        for (final font in ['Inter', 'Playfair', 'Anton'])
                           ChoiceChip(
                             label: Text(
                               font,

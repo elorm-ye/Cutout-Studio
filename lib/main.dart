@@ -17,6 +17,7 @@ import 'services/project_storage.dart';
 import 'utils/constants.dart';
 part 'editor.dart';
 part 'tools.dart';
+part 'studio.dart';
 
 const native = MethodChannel('studio');
 final store = ProjectStorage();
@@ -36,6 +37,7 @@ void main() {
   LicenseRegistry.addLicense(() async* {
     for (final file in [
       'inter-OFL',
+      'anton-OFL',
       'playfairdisplay-OFL',
       'U2Net-LICENSE',
       'onnxruntime-LICENSE',
@@ -47,10 +49,12 @@ void main() {
   });
   PaintingBinding.instance.imageCache.maximumSizeBytes = 48000000;
   runApp(
-    const ShadApp(
+    ShadApp(
+      themeMode: ThemeMode.dark,
+      materialThemeBuilder: (_, _) => studioTheme(),
       debugShowCheckedModeBanner: false,
       title: kAppName,
-      home: Home(),
+      home: const Home(),
     ),
   );
 }
@@ -154,7 +158,7 @@ class _Home extends State<Home> {
   bool busy = false;
   List<Project> projects = [];
   late File prefs;
-  int preset = 0;
+  int preset = 4;
   @override
   void initState() {
     super.initState();
@@ -181,7 +185,7 @@ class _Home extends State<Home> {
     await refresh();
   }
 
-  Future<void> create([List<XFile>? files]) async {
+  Future<void> create([List<XFile>? files, int? style]) async {
     if (busy) return;
     busy = true;
     final items = await pick(context, recovered: files);
@@ -192,17 +196,32 @@ class _Home extends State<Home> {
       ..canvasWidth = size.width
       ..canvasHeight = size.height
       ..layers = items;
-    arrange(p, 0);
+    if (style == null) {
+      arrange(p, 0);
+    } else {
+      applyTemplate(p, style);
+    }
     await open(p);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(
-        ['Cutout Studio', 'Create Poster', 'My Projects', 'Settings'][tab],
-        style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: -.8),
-      ),
+      title: tab == 0
+          ? const StudioBrand()
+          : Text(
+              [
+                'Cutout Studio',
+                'Create Poster',
+                'My Projects',
+                'Settings',
+              ][tab],
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                letterSpacing: -.8,
+              ),
+            ),
+      actions: const [LocalBadge(), SizedBox(width: 16)],
     ),
     bottomNavigationBar: NavigationBar(
       selectedIndex: tab,
@@ -234,7 +253,7 @@ class _Home extends State<Home> {
             'Default canvas',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
-          for (int i = 0; i < 4; i++)
+          for (int i = 0; i < kCanvasPresets.length - 1; i++)
             ListTile(
               title: Text(kCanvasPresets[i].name),
               trailing: i == preset ? const Icon(Icons.check) : null,
@@ -258,42 +277,27 @@ class _Home extends State<Home> {
           ),
         ] else ...[
           if (tab == 0) ...[
-            Container(
-              decoration: BoxDecoration(
-                color: const Color(0xffeee8de),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              padding: const EdgeInsets.all(26),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.content_cut, size: 34),
-                  const SizedBox(height: 42),
-                  const Text(
-                    'Product photos,\nready to sell.',
-                    style: TextStyle(
-                      fontFamily: 'Playfair',
-                      fontSize: 36,
-                      height: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Choose your photos. Backgrounds are removed on this device.',
-                  ),
-                  const SizedBox(height: 20),
-                  ShadButton(
-                    onPressed: create,
-                    child: const Text('Create New Poster'),
-                  ),
-                ],
+            ImportCard(onImport: create, home: true),
+            const SizedBox(height: 24),
+            const Text('TEMPLATES', style: micro),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 168,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: order.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (_, index) {
+                  final i = order[index];
+                  return SizedBox(
+                    width: 125,
+                    child: TemplateTile(i, onTap: () => create(null, i)),
+                  );
+                },
               ),
             ),
-            const SizedBox(height: 30),
-            const Text(
-              'Recent projects',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
+            const SizedBox(height: 24),
+            const Text('RECENT PROJECTS', style: micro),
           ],
           if (projects.isEmpty)
             const ListTile(

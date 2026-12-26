@@ -23,6 +23,7 @@ List<CanvasPreset> kCanvasPresets = [
   CanvasPreset('Instagram Story', 1080, 1920),
   CanvasPreset('WhatsApp Status', 1080, 1920),
   CanvasPreset('Square Ad', 1080, 1080),
+  CanvasPreset('4:5 Portrait', 800, 1000),
   CanvasPreset('Custom', 1080, 1080),
 ];
 
@@ -126,8 +127,16 @@ List<PosterTemplate> kTemplates = [
   PosterTemplate(
     id: 'streetwear',
     name: 'Streetwear',
-    description: 'Modern streetwear advertisement',
-    backgroundColor: const Color(0xFF1A1A1A),
-    sampleTexts: ['LIMITED STOCK', 'DROP NOW'],
+    description: 'After Hours • Editorial drop',
+    backgroundColor: const Color(0xffebe4d2),
+    sampleTexts: [
+      'INDEPENDENT STREETWEAR',
+      'VOL. 01',
+      'AFTER HOURS',
+      'THE STREETWEAR EDIT',
+      'AVAILABLE ON PRE-ORDER',
+      'LIMITED STOCK / DROP 01',
+      'GHC 250',
+    ],
   ),
 ];

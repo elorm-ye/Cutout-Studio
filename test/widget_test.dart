@@ -13,25 +13,50 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('mobile studio switches panels and loads an editable portrait design',(t)async{
-    t.view.physicalSize=const Size(360,760);
+  testWidgets(
+    'mobile studio switches panels and loads an editable portrait design',
+    (t) async {
+      t.view.physicalSize = const Size(360, 760);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(
+        ShadApp(
+          themeMode: ThemeMode.dark,
+          materialThemeBuilder: (_, _) => studioTheme(),
+          home: Editor(
+            newProject()
+              ..canvasWidth = 800
+              ..canvasHeight = 1000,
+          ),
+        ),
+      );
+      Future<void> tap(String label) async {
+        await t.tap(find.text(label).first);
+        await t.pumpAndSettle();
+      }
+
+      await tap('Assets');
+      await tap('Streetwear');
+      expect(find.text('AFTER HOURS'), findsOneWidget);
+      expect(find.text('GHC 250'), findsOneWidget);
+      await tap('Inspector');
+      expect(find.text('Poster'), findsOneWidget);
+      await t.tap(find.text('Canvas').first);
+      await t.pumpAndSettle();
+      expect(find.text('Ready to edit'), findsOneWidget);
+      await t.tap(find.byTooltip('Export'));
+      await t.pumpAndSettle();
+      expect(find.text('PNG'), findsOneWidget);
+    },
+  );
+  testWidgets('wide studio keeps assets and properties next to the artboard',(t)async{
+    t.view.physicalSize=const Size(1180,800);
     t.view.devicePixelRatio=1;
     addTearDown(t.view.reset);
-    await t.pumpWidget(MaterialApp(home:Editor(newProject())));
-    Future<void> tap(String label)async{
-      await t.tap(find.text(label).first);
-      await t.pumpAndSettle();
-    }
-    await tap('Assets');
-    await tap('Streetwear');
-    expect(find.text('AFTER HOURS'),findsOneWidget);
-    expect(find.text('GHC 250'),findsOneWidget);
-    await tap('Inspector');
-    expect(find.text('Poster'),findsOneWidget);
-    await tap('Canvas');
-    expect(find.text('Ready to edit'),findsOneWidget);
-    await tap('Export');
-    expect(find.text('PNG'),findsOneWidget);
+    await t.pumpWidget(ShadApp(themeMode:ThemeMode.dark,materialThemeBuilder:(_,_)=>studioTheme(),home:Editor(newProject())));
+    expect(find.text('PRODUCTS'),findsOneWidget);
+    expect(find.text('PROPERTIES'),findsOneWidget);
+    expect(find.text('ARTBOARD 01'),findsOneWidget);
   });
   testWidgets('open the offline home, library and settings', (t) async {
     final dir = Directory.systemTemp.createTempSync('home-');
@@ -187,10 +212,10 @@ void main() {
       await tap(find.text('Background'));
       await tap(find.text('Paper'));
       await tap(find.text('Done'));
-      await tap(find.text('Canvas'));
+      await tap(find.text('1:1 Square'));
       await tap(find.text('Instagram Story'));
       expect(find.text('1080 × 1920'), findsOneWidget);
-      await tap(find.text('Canvas'));
+      await tap(find.text('9:16 Story'));
       await tap(find.text('Custom'));
       await t.enterText(find.byType(TextFormField), '900 x 1200');
       await tap(find.text('Apply'));
