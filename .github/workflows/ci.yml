@@ -102,18 +102,39 @@ jobs:
           flutter build apk --release --build-number="$GITHUB_RUN_NUMBER"
 
       - name: Prepare downloadable APK and checksum
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
         shell: bash
         run: |
+          if [[ -n "${PREVIEW_SIGNING_PASSWORD:-}" ]]; then
+            export ANDROID_KEYSTORE_PASSWORD="$PREVIEW_SIGNING_PASSWORD"
+            export ANDROID_KEY_ALIAS=preview
+            export ANDROID_KEY_PASSWORD="$PREVIEW_SIGNING_PASSWORD"
+          fi
+          if [[ -z "${ANDROID_KEYSTORE_PATH:-}" ]]; then
+            export ANDROID_KEYSTORE_PATH="$HOME/.android/debug.keystore"
+            export ANDROID_KEYSTORE_PASSWORD=android
+            export ANDROID_KEY_ALIAS=androiddebugkey
+            export ANDROID_KEY_PASSWORD=android
+          fi
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/cutout-studio.apk
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$apksigner"
+          # Sign the exact downloadable artifact explicitly, with the same
+          # runner-only or owner key that signs the instrumentation APK.
+          "$apksigner" sign --ks "$ANDROID_KEYSTORE_PATH" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --v4-signing-enabled false \
+            --out dist/cutout-studio.apk build/app/outputs/flutter-apk/app-release.apk
+          "$apksigner" verify --verbose --print-certs dist/cutout-studio.apk
           version="$(awk '/^version:/ {split($2, v, "+"); print v[1]}' pubspec.yaml)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf '%s\n' "$version" > dist/version.txt
           cd dist
           sha256sum cutout-studio.apk > cutout-studio.apk.sha256
-          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
-          test -n "$apksigner"
-          "$apksigner" verify --verbose cutout-studio.apk
 
       - name: Verify ONNX Runtime is present in the release APK
         run: python3 tool/check_release_apk.py dist/cutout-studio.apk
@@ -145,13 +166,20 @@ jobs:
           "$apksigner" sign --ks "$ANDROID_KEYSTORE_PATH" \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --v4-signing-enabled false \
             --out "$RUNNER_TEMP/cutout-smoke.apk" "$test_apk"
           cert_digest() {
-            "$apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+            "$apksigner" verify --print-certs "$1" | awk -F ': *' '/certificate SHA-256 digest/ {print $2; exit}'
           }
+          "$apksigner" verify --verbose --print-certs "$RUNNER_TEMP/cutout-smoke.apk"
           app_cert="$(cert_digest dist/cutout-studio.apk)"
           test_cert="$(cert_digest "$RUNNER_TEMP/cutout-smoke.apk")"
-          [[ -n "$app_cert" && "$app_cert" == "$test_cert" ]]
+          echo "App signer SHA-256: $app_cert"
+          echo "Test signer SHA-256: $test_cert"
+          if [[ -z "$app_cert" || "$app_cert" != "$test_cert" ]]; then
+            echo "::error::Release APK and instrumentation APK signer digests do not match."
+            exit 1
+          fi
           (cd android && ./gradlew --stop)
 
       - name: Enable KVM for the Android emulator
