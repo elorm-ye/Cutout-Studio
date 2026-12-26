@@ -5,12 +5,104 @@ import 'package:cutout_studio/models/project.dart';
 import 'package:cutout_studio/models/product_cutout.dart';
 
 import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:cutout_studio/services/project_storage.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('open the offline home, library and settings', (t) async {
+    final dir = Directory.systemTemp.createTempSync('home-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const picker = MethodChannel('plugins.flutter.io/image_picker');
+    final recovered = Completer<void>();
+    messenger.setMockMethodCallHandler(picker, (_) async {
+      recovered.complete();
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(picker, null));
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await t.runAsync(() => store.saveProject(newProject()..name = 'Saved'));
+    await t.pumpWidget(const ShadApp(home: Home()));
+    // File IO uses the real event loop, widget callbacks use the test clock.
+    for (int i = 0; i < 20 && !recovered.isCompleted; i++) {
+      await t.runAsync(store.listProjects);
+      await t.pump();
+    }
+    expect(recovered.isCompleted, isTrue);
+    await t.pumpAndSettle();
+    expect(find.text('Create New Poster'), findsOneWidget);
+    await t.tap(find.text('My Projects'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Settings'));
+    await t.pumpAndSettle();
+    expect(find.text('Offline processing'), findsOneWidget);
+  });
+  testWidgets(
+    'batch results enter layers and support transform, brush and export options',
+    (t) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final file = File(
+        'android/app/src/main/res/mipmap-xhdpi/ic_launcher.png',
+      );
+      messenger.setMockMethodCallHandler(native, (call) async {
+        switch (call.method) {
+          case 'adjust':
+            return file.path;
+          case 'cut':
+            return [file.path, file.path, 96, 96, 0, 0, 96, 96];
+        }
+        throw StateError(call.method);
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+      final p = newProject();
+      for (int i = 0; i < 2; i++) {
+        final product = await cut(file.path);
+        p.layers.add(
+          PosterLayer(
+            id: '$i',
+            type: LayerType.product,
+            position: Offset.zero,
+            cutout: product,
+          ),
+        );
+      }
+      arrange(p, 0);
+      await t.pumpWidget(MaterialApp(home: Editor(p)));
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f.first);
+        await t.pumpAndSettle();
+        await t.tap(f.first);
+        await t.pumpAndSettle();
+      }
+
+      await tap(find.text('Layers'));
+      await tap(find.byTooltip('Backward'));
+      await tap(find.text('Product 1'));
+      await tap(find.text('Transform'));
+      await tap(find.byType(Slider));
+      await tap(find.text('Done'));
+      await tap(find.byTooltip('Center'));
+      await tap(find.text('Refine'));
+      await tap(find.text('Restore'));
+      await tap(find.text('Reset'));
+      await tap(find.text('Apply'));
+      await tap(find.text('Adjust'));
+      await tap(find.text('Apply adjustments'));
+      await tap(find.byTooltip('Export'));
+      expect(find.text('Cutout PNG'), findsOneWidget);
+      expect(find.text('PNG'), findsOneWidget);
+      expect(find.text('JPG'), findsOneWidget);
+    },
+  );
   test('local poster storage survives reopening, edits and deletion', () async {
     final dir = Directory.systemTemp.createTempSync('studio-');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -70,6 +162,18 @@ void main() {
       await tap(find.text('Canvas'));
       await tap(find.text('Instagram Story'));
       expect(find.text('1080 × 1920'), findsOneWidget);
+      await tap(find.text('Canvas'));
+      await tap(find.text('Custom'));
+      await t.enterText(find.byType(TextFormField), '900 x 1200');
+      await tap(find.text('Apply'));
+      expect(find.text('900 × 1200'), findsOneWidget);
+      final gold = find.text('Gold');
+      final origin = t.getCenter(gold);
+      await t.drag(gold, const Offset(60, 70));
+      await t.pumpAndSettle();
+      expect(t.getCenter(gold).dy, greaterThan(origin.dy));
+      await tap(find.byTooltip('Undo'));
+      expect(t.getCenter(gold).dy, closeTo(origin.dy, .01));
       await tap(find.byTooltip('Preview'));
       await tap(find.byTooltip('Edit'));
       expect(find.text('Gold'), findsOneWidget);
