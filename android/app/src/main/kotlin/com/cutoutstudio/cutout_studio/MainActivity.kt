@@ -4,6 +4,7 @@ import ai.onnxruntime.*
 import android.content.ContentValues
 import android.graphics.*
 import android.provider.MediaStore.Images.Media
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -32,7 +33,14 @@ class MainActivity : FlutterActivity() {
                         else -> error("Unknown operation")
                     }
                     runOnUiThread { result.success(value) }
+                } catch (e: OutOfMemoryError) {
+                    Log.e("CutoutStudio", "Not enough memory for image operation", e)
+                    runOnUiThread { result.error("memory", "Not enough memory. Try one smaller photo at a time.", null) }
+                } catch (e: LinkageError) {
+                    Log.e("CutoutStudio", "Native image engine could not load", e)
+                    runOnUiThread { result.error("engine", "The image engine could not start. Update Cutout Studio.", null) }
                 } catch (e: Exception) {
+                    Log.e("CutoutStudio", "Image operation failed", e)
                     runOnUiThread { result.error("studio", e.message ?: "Image processing failed", null) }
                 }
             }
@@ -52,7 +60,12 @@ class MainActivity : FlutterActivity() {
         }.also { session = it }
         val n = 320 * 320
         val pixels = IntArray(n)
-        Bitmap.createScaledBitmap(bitmap,320,320,true).getPixels(pixels,0,320,0,0,320,320)
+        val scaled = Bitmap.createScaledBitmap(bitmap,320,320,true)
+        try {
+            scaled.getPixels(pixels,0,320,0,0,320,320)
+        } finally {
+            if (scaled !== bitmap) scaled.recycle()
+        }
         val rgb = FloatArray(3*n)
         var peak = 1
         for ((i,c) in pixels.withIndex()) {
@@ -111,52 +124,67 @@ class MainActivity : FlutterActivity() {
             d.isMutableRequired = true
             d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         }
-        val w = image.width
-        val h = image.height
-        val cached = File(cacheDir,"$key.mask")
-        val small = BitmapFactory.decodeFile(cached.path) ?: infer(image).also { it.write(cached) }
-        val mask = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(mask)
-        canvas.drawBitmap(small,null,Rect(0,0,w,h),Paint(Paint.FILTER_BITMAP_FLAG))
-        val brush = Paint(Paint.ANTI_ALIAS_FLAG)
-        for(point in strokes) {
-            brush.color = if(point[3]>0) Color.WHITE else Color.BLACK
-            canvas.drawCircle(point[0].toFloat(),point[1].toFloat(),point[2].toFloat(),brush)
-        }
-        image.setHasAlpha(true)
-        val row = IntArray(w)
-        val alpha = IntArray(w)
-        var left=w
-        var top=h
-        var right=0
-        var bottom=0
-        for(y in 0 until h) {
-            image.getPixels(row,0,w,0,y,w,1)
-            mask.getPixels(alpha,0,w,0,y,w,1)
-            for(x in row.indices) {
-                val a = ((Color.red(alpha[x])/255.0-threshold)*2+.5).coerceIn(0.0,1.0)
-                val opacity = (a*Color.alpha(row[x])).roundToInt()
-                if(opacity>3) {
-                    left=min(x,left); right=max(x+1,right)
-                    top=min(y,top); bottom=y+1
+        try {
+            val w = image.width
+            val h = image.height
+            val cached = File(cacheDir,"$key.mask")
+            val mask = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            var left=w
+            var top=h
+            var right=0
+            var bottom=0
+            try {
+                val canvas = Canvas(mask)
+                val existing = BitmapFactory.decodeFile(cached.path)
+                val small = existing ?: infer(image)
+                try {
+                    if (existing == null) small.write(cached)
+                    canvas.drawBitmap(small,null,Rect(0,0,w,h),Paint(Paint.FILTER_BITMAP_FLAG))
+                } finally {
+                    small.recycle()
                 }
-                row[x]=(row[x] and 0xffffff) or (opacity shl 24)
+                val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+                for(point in strokes) {
+                    brush.color = if(point[3]>0) Color.WHITE else Color.BLACK
+                    canvas.drawCircle(point[0].toFloat(),point[1].toFloat(),point[2].toFloat(),brush)
+                }
+                image.setHasAlpha(true)
+                val row = IntArray(w)
+                val alpha = IntArray(w)
+                for(y in 0 until h) {
+                    image.getPixels(row,0,w,0,y,w,1)
+                    mask.getPixels(alpha,0,w,0,y,w,1)
+                    for(x in row.indices) {
+                        val a = ((Color.red(alpha[x])/255.0-threshold)*2+.5).coerceIn(0.0,1.0)
+                        val opacity = (a*Color.alpha(row[x])).roundToInt()
+                        if(opacity>3) {
+                            left=min(x,left); right=max(x+1,right)
+                            top=min(y,top); bottom=y+1
+                        }
+                        row[x]=(row[x] and 0xffffff) or (opacity shl 24)
+                    }
+                    image.setPixels(row,0,w,0,y,w,1)
+                }
+            } finally {
+                mask.recycle()
             }
-            image.setPixels(row,0,w,0,y,w,1)
+            require(right>left) { "Empty cutout. Reduce the threshold." }
+            if(!src.exists()) {
+                val temp = File(src.path+".part")
+                file.copyTo(temp,overwrite=true)
+                check(temp.renameTo(src))
+            }
+            val crop = Bitmap.createBitmap(image,left,top,right-left,bottom-top)
+            try {
+                crop.write(dest)
+            } finally {
+                if (crop !== image) crop.recycle()
+            }
+            info.writeText("$w,$h,$left,$top,$right,$bottom")
+            return result()
+        } finally {
+            image.recycle()
         }
-        mask.recycle()
-        require(right>left) { "Empty cutout. Reduce the threshold." }
-        if(!src.exists()) {
-            val temp=File(src.path+".part")
-            file.copyTo(temp,overwrite=true)
-            check(temp.renameTo(src))
-        }
-        val crop = Bitmap.createBitmap(image,left,top,right-left,bottom-top)
-        crop.write(dest)
-        crop.recycle()
-        image.recycle()
-        info.writeText("$w,$h,$left,$top,$right,$bottom")
-        return result()
     }
 
     private fun adjust(file: File, v: List<Double>): String {

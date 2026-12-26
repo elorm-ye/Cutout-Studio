@@ -9,6 +9,7 @@ val releaseStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 android {
     namespace = "com.cutoutstudio.cutout_studio"
     compileSdk = flutter.compileSdkVersion
+    testBuildType = "release"
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -22,6 +23,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 29
+        testInstrumentationRunner = "com.cutoutstudio.cutout_studio.CutoutSmokeRunner"
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -44,6 +46,7 @@ android {
 
     buildTypes {
         release {
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Preview builds use the debug key until private signing is configured.
             signingConfig = signingConfigs.getByName(
                 if (releaseStorePath.isNullOrBlank()) "debug" else "release"

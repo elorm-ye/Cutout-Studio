@@ -4,9 +4,10 @@ The [latest GitHub release](https://github.com/elorm-ye/Cutout-Studio/releases/l
 - `cutout-studio.apk`: universal Android installer.
 - `cutout-studio.apk.sha256`: SHA-256 checksum for the APK.
 
-CI runs Flutter analysis and tests, builds a release-mode APK, verifies its signature,
-and uploads the build artifact. The first successful main build publishes a preview
-release automatically. A failed build or failing tests will not publish a release.
+CI runs Flutter analysis and tests, builds a release-mode APK, verifies its signature
+and ONNX Runtime class packaging, and exercises three sequential model inferences
+on an Android emulator using the actual APK. New app versions publish previews
+automatically after every check passes. A failed build or test will not publish a release.
 
 The preview uses the standard Android debug signing configuration if no owner signing
 key is supplied. It is installable but not a production-signed build. A new temporary

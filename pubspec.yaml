@@ -1,7 +1,7 @@
 name: cutout_studio
 description: Offline product photography and poster editor
 publish_to: none
-version: 1.0.0+1
+version: 1.0.1+2
 environment:
   sdk: ^3.13.1
 dependencies:
