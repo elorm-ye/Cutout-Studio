@@ -92,8 +92,9 @@ class Paper extends CustomPainter {
     } else {
       for (double y = 0; y < size.height; y += step) {
         for (double x = 0; x < size.width; x += step) {
-          if (((x / step).round() + (y / step).round()).isEven)
+          if (((x / step).round() + (y / step).round()).isEven) {
             canvas.drawRect(Rect.fromLTWH(x, y, step, step), paint);
+          }
         }
       }
     }
@@ -328,12 +329,17 @@ class _Editor extends State<Editor> {
         zoom.value = Matrix4.identity();
       });
       for (final l in p.layers) {
-        if (l.cutout != null && mounted)
+        if (l.cutout != null && mounted) {
+          Object? failure;
           await precacheImage(
             FileImage(l.cutout!.cutoutImage),
             context,
-            onError: (e, _) => throw e,
+            onError: (e, _) => failure = e,
           );
+          if (failure != null) {
+            throw StateError('Could not load product: $failure');
+          }
+        }
       }
       await WidgetsBinding.instance.endOfFrame;
       final boundary =
@@ -503,10 +509,14 @@ class _Editor extends State<Editor> {
                         pan ? Icons.touch_app : Icons.pan_tool_outlined,
                         () => setState(() => pan = !pan),
                       ),
-                      TextButton(
-                        onPressed: () =>
-                            setState(() => zoom.value = Matrix4.identity()),
-                        child: Text('${p.canvasWidth} × ${p.canvasHeight}'),
+                      Flexible(
+                        child: TextButton(
+                          onPressed: () =>
+                              setState(() => zoom.value = Matrix4.identity()),
+                          child: FittedBox(
+                            child: Text('${p.canvasWidth} × ${p.canvasHeight}'),
+                          ),
+                        ),
                       ),
                       if (l != null) ...[
                         action(

@@ -13,11 +13,12 @@ void main() {
       );
       for (final variant in ['main', 'debug', 'profile']) {
         final file = File('android/app/src/$variant/AndroidManifest.xml');
-        if (file.existsSync())
+        if (file.existsSync()) {
           expect(
             file.readAsStringSync(),
             isNot(contains('permission.INTERNET')),
           );
+        }
       }
     },
   );

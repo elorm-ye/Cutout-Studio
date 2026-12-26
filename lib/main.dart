@@ -68,10 +68,11 @@ Future<ProductCutout> cut(
 }
 
 void message(BuildContext c, Object text) {
-  if (c.mounted)
+  if (c.mounted) {
     ScaffoldMessenger.of(c)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('$text')));
+  }
 }
 
 Future<List<PosterLayer>> pick(BuildContext c, {List<XFile>? recovered}) async {
@@ -119,8 +120,9 @@ Future<List<PosterLayer>> pick(BuildContext c, {List<XFile>? recovered}) async {
       progress.value++;
     }
     if (nav.mounted) nav.pop();
-    if (error != null && c.mounted)
+    if (error != null && c.mounted) {
       message(c, '${files.length - result.length} failed: $error');
+    }
   } catch (e) {
     if (c.mounted) message(c, e);
   }
@@ -147,8 +149,9 @@ class _Home extends State<Home> {
 
   Future<void> init() async {
     prefs = File('${(await getApplicationDocumentsDirectory()).path}/preset');
-    if (await prefs.exists())
+    if (await prefs.exists()) {
       preset = int.tryParse(await prefs.readAsString()) ?? 0;
+    }
     await refresh();
     final lost = await ImagePicker().retrieveLostData();
     if (mounted && lost.files != null) create(lost.files);

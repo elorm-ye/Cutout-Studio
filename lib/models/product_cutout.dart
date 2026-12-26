@@ -253,7 +253,7 @@ class PosterLayer {
       'textAlign': textAlign.index,
       'letterSpacing': letterSpacing,
       'fontStyle': fontStyle.index,
-      'fontWeight': fontWeight.index,
+      'fontWeight': fontWeight.value ~/ 100 - 1,
       'textBold': textBold ? 1 : 0,
       'textItalic': textItalic ? 1 : 0,
     };
