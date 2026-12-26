@@ -1,41 +1,38 @@
 # Cutout Studio
 
-Offline AI-powered product poster maker for Android.
+An Android 10+ Flutter editor for making product posters from local photos. The app has no Internet permission. The Android picker grants access to selected files; MediaStore writes to **Pictures/Cutout Studio**. No camera or broad storage permissions are required.
 
-Cutout Studio lets fashion retailers, clothing vendors, watch sellers, shoe vendors and
-online businesses select ordinary product photographs from their gallery and automatically
-transform them into clean, professional product cutouts arranged into beautiful promotional
-posters.
+## Build and install
 
-## Features
+Tested with Flutter 3.47.1, Dart 3.13.1, JDK 17, Android SDK 36 and NDK 28.2.13676358. Install the Android SDK command-line tools and run `flutter doctor` first. The build machine needs package access on its first build; the installed app does not.
 
-- **Offline AI background removal** – on-device segmentation, no internet required
-- **Cutout workspace** – move, resize, rotate, duplicate, delete and layer products
-- **Poster templates** – minimal, luxury, white-background, fashion, watch, streetwear and more
-- **Automatic layout** – intelligent arrangement of multiple products
-- **Text editing** – fonts, sizes, colours, alignment; fully editable until export
-- **Image enhancement** – brightness, contrast, sharpness, exposure, saturation, white balance
-- **Export** – PNG and JPG with preset canvas sizes (Instagram, WhatsApp, square, custom)
-- **Local project saving** – all projects and images stay on the device
-- **Android permissions** – gallery read/write, camera
-
-## Getting Started
-
-```bash
+```sh
 flutter pub get
-flutter run
+flutter analyze --no-pub
+flutter test --no-pub --coverage
+flutter build apk --debug --split-per-abi
+adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk
 ```
 
-## Build a debug APK
+Use `app-armeabi-v7a-debug.apk` for 32-bit ARM or `app-x86_64-debug.apk` for an Intel emulator. For a universal APK, run `flutter build apk --debug` and install `build/app/outputs/flutter-apk/app-debug.apk`. Build products stay outside version control. Debug builds omit INTERNET too, so the Flutter VM service cannot open a debugging socket. Install with adb and launch from the app drawer. Configure production signing before distribution.
 
-```bash
-flutter build apk --debug
-```
+## Edit a poster
 
-The output APK is at `build/app/outputs/flutter-apk/app-debug.apk`.
+1. Choose **Create New Poster**. Use local photos; long-press or use Select all for a batch. Imported files are processed serially on a worker thread.
+2. Start with a transparent canvas, or pick one of eight templates. **Layout** controls arrangement, margins and gaps. **Canvas** offers presets and custom sizes (256–4096 pixels per side, up to 12 MP).
+3. Tap a layer, drag, or use two fingers to scale and rotate. Use the hand icon for canvas zoom and pan. Tap the dimensions to reset zoom. Swipe the tool strip horizontally for additional tools.
+4. For difficult products use **Refine** to change the threshold, erase or restore. This starts from the original photo, so refine before applying **Adjust**. Use Undo to recover a previous edit. Templates replace their sample captions; separately added text is preserved.
+5. Tap Save to name a project. Leaving without saving discards changes. Use Preview and download PNG or JPG. Transparent areas become white in JPG. Select a product for **Cutout PNG**.
 
-## Requirements
+## Implementation
 
-- Flutter 3.x
-- Android SDK (API 21+)
-- Works completely offline after installation; all AI models are bundled in the app
+- `lib/main.dart`, `editor.dart` and `tools.dart`: [shadcn_ui](https://pub.dev/packages/shadcn_ui) Flutter port plus Material widgets. Preview and export share one canvas; guides and the checkerboard stay outside the export.
+- `lib/models` and `lib/services`: local JSON documents referencing persistent app-private originals and PNGs. Deleting a document retains shared assets. Clearing app data removes all projects and internal photos. Gallery exports survive.
+- `android/app/src/main/kotlin/.../MainActivity.kt`: Android ImageDecoder, ONNX Runtime CPU inference, mask editing, enhancement and MediaStore. Source decoding is capped at 2048 pixels on the long side. Content-based keys reuse masks and cutouts.
+- `android/app/src/main/assets/u2netp.onnx`: [U²-NetP](https://github.com/xuebinqin/U-2-Net) obtained from [rembg](https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx). It predicts salient foreground at 320 × 320. Separate photos work best. People wearing clothes, reflections, multiple subjects and fine straps may need manual edits. Inter and Playfair Display are bundled locally. License texts are under `assets/`.
+
+## Verification
+
+`flutter test --no-pub --coverage` exercises packaging, project persistence, navigation, layouts, text, layer transforms, refinement UI and history. Widget tests use platform-channel fixtures. `tool/check_model.py` is an optional desktop inference check (Python, Pillow, numpy, onnxruntime); pass local image paths. It writes `<input>.cut.png` alongside each image.
+
+Android 11 x86_64 emulator: enabled airplane mode and disabled Wi-Fi, imported four local photos (handbag, two watches, worn shirt and sneaker), applied Minimal Beige, saved, stopped and relaunched the app, reopened the document, and exported a 1080 × 1080 PNG and JPG plus a transparent sneaker PNG. Compared the poster with preview visually. The watch revealed a low-resolution refinement offset, reproduced by a failing image-fit assertion. After fixing both image fits, reinstalled and checked Restore on the watch strap. The general model retained the person wearing the shirt and missed strap details. Physical phone speed, memory limits on large batches and exhaustive product accuracy remain unverified.
