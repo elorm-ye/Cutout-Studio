@@ -314,17 +314,28 @@ extension _Tools on _Editor {
 
   Future<void> tool(String name) async {
     final l = layer;
-    if (name == 'Photos') {
-      final items = await pick(context);
-      if (items.isNotEmpty && mounted) {
-        change(() {
-          p.layers.insertAll(0, items);
-          arrange(p, p.layout);
-        });
-      }
+    if (name == 'Photos' || name == 'Overlay') {
+      if (working) return;
+      await run(() async {
+        final overlay = name == 'Overlay';
+        final items = await pick(context, asOverlay: overlay);
+        if (items.isNotEmpty && mounted) {
+          change(() {
+            if (overlay) {
+              addOverlayLayers(p, items);
+              selected = items.last.id;
+              panel = 1;
+            } else {
+              p.layers.insertAll(0, items);
+              arrange(p, p.layout);
+            }
+          });
+        }
+      });
       return;
     }
     if (name == 'Refine') {
+      if (l?.type != LayerType.product || l?.cutout == null) return;
       final result = await Navigator.push<ProductCutout>(
         context,
         MaterialPageRoute(builder: (_) => Refine(l!.cutout!)),
@@ -481,7 +492,7 @@ extension _Tools on _Editor {
                       title: Text(
                         item.cutout == null
                             ? item.text
-                            : 'Product ${p.layers.indexOf(item) + 1}',
+                            : imageLayerLabel(p, item),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -666,6 +677,12 @@ extension _Tools on _Editor {
                               w / p.canvasWidth,
                               h / p.canvasHeight,
                             );
+                            if (item.type == LayerType.overlay) {
+                              item.scale *= min(
+                                w / p.canvasWidth,
+                                h / p.canvasHeight,
+                              );
+                            }
                             item.fontSize *= w / p.canvasWidth;
                             item.letterSpacing *= w / p.canvasWidth;
                           }

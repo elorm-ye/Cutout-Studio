@@ -87,6 +87,70 @@ Future<ProductCutout> cut(
   );
 }
 
+/// Decode a full image and persist an editable copy without running ONNX.
+Future<ProductCutout> loadOverlayImage(String path) async {
+  final buffer = await ui.ImmutableBuffer.fromFilePath(path);
+  try {
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    try {
+      // Match product import's working resolution limit, but do not crop,
+      // segment, recolor, or otherwise remove any background pixels.
+      final ratio = min(1.0, 2048 / max(descriptor.width, descriptor.height));
+      final codec = await descriptor.instantiateCodec(
+        targetWidth: max(1, (descriptor.width * ratio).round()),
+        targetHeight: max(1, (descriptor.height * ratio).round()),
+      );
+      try {
+        final frame = await codec.getNextFrame();
+        final image = frame.image;
+        try {
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          if (data == null) throw StateError('Could not decode this image');
+          final size = Size(image.width.toDouble(), image.height.toDouble());
+          final directory = Directory(
+            '${(await getApplicationDocumentsDirectory()).path}/cutout_studio/overlays',
+          );
+          await directory.create(recursive: true);
+          final assetId = id();
+          final file = File('${directory.path}/$assetId.png');
+          final temp = File('${file.path}.part');
+          try {
+            await temp.writeAsBytes(
+              data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+              flush: true,
+            );
+            await temp.rename(file.path);
+          } finally {
+            if (await temp.exists()) await temp.delete();
+          }
+          return ProductCutout(
+            id: assetId,
+            originalImage: file,
+            cutoutImage: file,
+            originalSize: size,
+            cutoutSize: size,
+            productBounds: Offset.zero & size,
+          );
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    } finally {
+      descriptor.dispose();
+    }
+  } finally {
+    buffer.dispose();
+  }
+}
+
+// Remember overlay mode across Android picker process recreation. A lost
+// overlay import must never be silently sent through background removal.
+Future<File> pendingImportFile() async => File(
+  '${(await getApplicationDocumentsDirectory()).path}/pending_import_kind',
+);
+
 void message(BuildContext c, Object text) {
   if (c.mounted) {
     ScaffoldMessenger.of(c)
@@ -95,10 +159,28 @@ void message(BuildContext c, Object text) {
   }
 }
 
-Future<List<PosterLayer>> pick(BuildContext c, {List<XFile>? recovered}) async {
+Future<List<PosterLayer>> pick(
+  BuildContext c, {
+  List<XFile>? recovered,
+  bool asOverlay = false,
+}) async {
   final result = <PosterLayer>[];
   try {
-    final files = recovered ?? await ImagePicker().pickMultiImage();
+    final List<XFile> files;
+    if (recovered != null) {
+      files = recovered;
+    } else {
+      final pending = await pendingImportFile();
+      await pending.writeAsString(
+        asOverlay ? 'overlay' : 'product',
+        flush: true,
+      );
+      try {
+        files = await ImagePicker().pickMultiImage();
+      } finally {
+        if (await pending.exists()) await pending.delete();
+      }
+    }
     if (files.isEmpty || !c.mounted) return result;
     final progress = ValueNotifier<int>(0);
     final nav = Navigator.of(c);
@@ -108,7 +190,7 @@ Future<List<PosterLayer>> pick(BuildContext c, {List<XFile>? recovered}) async {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          title: const Text('Removing backgrounds'),
+          title: Text(asOverlay ? 'Adding overlays' : 'Removing backgrounds'),
           content: ValueListenableBuilder(
             valueListenable: progress,
             builder: (_, i, _) => Column(
@@ -125,11 +207,13 @@ Future<List<PosterLayer>> pick(BuildContext c, {List<XFile>? recovered}) async {
     Object? error;
     for (final f in files) {
       try {
-        final product = await cut(f.path);
+        final product = asOverlay
+            ? await loadOverlayImage(f.path)
+            : await cut(f.path);
         result.add(
           PosterLayer(
             id: id(),
-            type: LayerType.product,
+            type: asOverlay ? LayerType.overlay : LayerType.product,
             position: Offset.zero,
             cutout: product,
           ),
@@ -157,7 +241,7 @@ class Home extends StatefulWidget {
 
 class _Home extends State<Home> {
   int tab = 0;
-  bool busy = false;
+  bool busy = true;
   List<Project> projects = [];
   late File prefs;
   int preset = 4;
@@ -168,13 +252,25 @@ class _Home extends State<Home> {
   }
 
   Future<void> init() async {
-    prefs = File('${(await getApplicationDocumentsDirectory()).path}/preset');
-    if (await prefs.exists()) {
-      preset = int.tryParse(await prefs.readAsString()) ?? 0;
+    List<XFile>? recovered;
+    var wasOverlay = false;
+    try {
+      prefs = File('${(await getApplicationDocumentsDirectory()).path}/preset');
+      if (await prefs.exists()) {
+        preset = int.tryParse(await prefs.readAsString()) ?? 0;
+      }
+      await refresh();
+      final pending = await pendingImportFile();
+      wasOverlay =
+          await pending.exists() && await pending.readAsString() == 'overlay';
+      recovered = (await ImagePicker().retrieveLostData()).files;
+      if (await pending.exists()) await pending.delete();
+    } catch (e) {
+      if (mounted) message(context, e);
+    } finally {
+      busy = false;
     }
-    await refresh();
-    final lost = await ImagePicker().retrieveLostData();
-    if (mounted && lost.files != null) create(lost.files);
+    if (mounted && recovered != null) create(recovered, null, wasOverlay);
   }
 
   Future<void> refresh() async {
@@ -187,17 +283,25 @@ class _Home extends State<Home> {
     await refresh();
   }
 
-  Future<void> create([List<XFile>? files, int? style]) async {
+  Future<void> create([
+    List<XFile>? files,
+    int? style,
+    bool asOverlay = false,
+  ]) async {
     if (busy) return;
     busy = true;
-    final items = await pick(context, recovered: files);
+    final items = await pick(context, recovered: files, asOverlay: asOverlay);
     busy = false;
     if (items.isEmpty || !mounted) return;
     final size = kCanvasPresets[preset];
     final p = newProject()
       ..canvasWidth = size.width
-      ..canvasHeight = size.height
-      ..layers = items;
+      ..canvasHeight = size.height;
+    if (asOverlay) {
+      addOverlayLayers(p, items);
+    } else {
+      p.layers = items;
+    }
     if (style == null) {
       arrange(p, 0);
     } else {

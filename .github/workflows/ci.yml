@@ -169,14 +169,14 @@ jobs:
             --v4-signing-enabled false \
             --out "$RUNNER_TEMP/cutout-smoke.apk" "$test_apk"
           cert_digest() {
-            "$apksigner" verify --print-certs "$1" | awk -F ': *' '/certificate SHA-256 digest/ {print $2; exit}'
+            "$apksigner" verify --print-certs "$1" | awk '/certificate SHA-256 digest/ {print $NF; exit}'
           }
           "$apksigner" verify --verbose --print-certs "$RUNNER_TEMP/cutout-smoke.apk"
           app_cert="$(cert_digest dist/cutout-studio.apk)"
           test_cert="$(cert_digest "$RUNNER_TEMP/cutout-smoke.apk")"
           echo "App signer SHA-256: $app_cert"
           echo "Test signer SHA-256: $test_cert"
-          if [[ -z "$app_cert" || "$app_cert" != "$test_cert" ]]; then
+          if [[ ! "$app_cert" =~ ^[[:xdigit:]]{64}$ || "$app_cert" != "$test_cert" ]]; then
             echo "::error::Release APK and instrumentation APK signer digests do not match."
             exit 1
           fi
@@ -259,7 +259,7 @@ jobs:
             signing="Test APK signed with a temporary preview key. Upgrading over a differently signed install may require uninstalling it first; preserve your data before uninstalling."
           fi
           printf '%s\n\n%s\n\n%s\n' \
-            "An offline preview of the product-photo and poster editor. Android 10 or newer. Includes ONNX Runtime release packaging and memory cleanup fixes." \
+            "An offline preview of the product-photo and poster editor. Android 10 or newer. Adds independent image overlays without removing their backgrounds; ONNX masking remains available for product photos." \
             "$signing" \
             "Download cutout-studio.apk to your Android phone. The accompanying .sha256 file verifies the download. Source commit: $GITHUB_SHA." > notes.md
           gh release create "$tag" cutout-studio.apk cutout-studio.apk.sha256 \

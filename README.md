@@ -35,7 +35,7 @@ If no APK is listed yet, the first build may still be running. Check [GitHub Act
 
 | Create | Refine | Publish |
 | --- | --- | --- |
-| Batch background removal using on-device U²-NetP | Restore or erase details with mask brushes; edits persist | Export transparent cutout PNGs or complete JPG/PNG posters |
+| Batch background removal using on-device U²-NetP; add full-image overlays without AI | Restore or erase details with mask brushes; edits persist | Export transparent cutout PNGs or complete JPG/PNG posters |
 | Editable fashion and product templates | Move, resize, rotate and adjust colour | Instagram posts, stories, WhatsApp Status and custom sizes |
 | Automatic product layout | Add editable text, prices, backgrounds and textures | Save and reopen editable projects locally |
 
@@ -67,8 +67,9 @@ The screenshots and GIF were captured from Flutter widgets using a sample cutout
 3. **Choose the canvas.** Use the size menu above the artboard. New installations default to **4:5 Portrait**. Change the starting size in **Settings**, or enter a custom size for one project.
 4. **Arrange the products.** Open **Assets** for templates or **Layout** for Balanced, Tall and Wide arrangements. Adjust margins and spacing before positioning individual products.
 5. **Edit the offer.** Select a caption and open **Text** to change the wording, font, size, tracking, alignment or colour. Add separate text layers for prices, sizes, contact information or a shop name.
-6. **Save your work.** Tap the save icon, enter a project name and confirm. Reopen it from **My Projects**. Saving keeps the layers editable; exporting creates a separate image.
-7. **Preview and export.** Use the eye icon to review the design without editing controls. Open **Export** and choose a format. Android saves the image in **Pictures/Cutout Studio**.
+6. **Add overlays.** Tap **Overlay** on the editor toolbar (or **Add overlay** in Assets) and select a photo, logo or graphic. The complete image and existing PNG transparency stay intact (large images are resized to a maximum 2048 px long edge). Drag, resize, rotate or reorder it in **Layers**; product auto-layout will not move overlays.
+7. **Save your work.** Tap the save icon, enter a project name and confirm. Reopen it from **My Projects**. Saving keeps the layers editable; exporting creates a separate image.
+8. **Preview and export.** Use the eye icon to review the design without editing controls. Open **Export** and choose a format. Android saves the image in **Pictures/Cutout Studio**.
 
 > **Editing order matters.** Refinement rebuilds the cutout from the original photo, so refine before applying colour adjustments. Changing templates replaces template captions. Add text you want to keep across templates as separate layers.
 
@@ -109,6 +110,7 @@ To recreate the preview, choose **4:5 Portrait**, import a single product and se
 - **PNG** exports the poster at its canvas dimensions and preserves transparent areas.
 - **JPG** exports the poster with a white backing wherever the canvas is transparent.
 - **Cutout PNG** appears when a product is selected. It saves the cropped product image with transparency, without the poster background or text.
+- **Overlay PNG** exports the selected full-image overlay without the poster.
 
 ## Build from source
 
