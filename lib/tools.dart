@@ -1,0 +1,632 @@
+part of 'main.dart';
+
+class Refine extends StatefulWidget {
+  final ProductCutout product;
+  const Refine(this.product, {super.key});
+  @override
+  State<Refine> createState() => _Refine();
+}
+
+class _Refine extends State<Refine> {
+  double radius = .04, threshold = .5;
+  bool restore = false, busy = false;
+  final strokes = <List<double>>[];
+  late ProductCutout current = widget.product;
+  Future<void> apply() async {
+    setState(() => busy = true);
+    try {
+      final result = await cut(current.originalImage.path, threshold, strokes);
+      if (mounted) setState(() => current = result);
+    } catch (e) {
+      if (mounted) message(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = current.originalSize;
+    final rect = current.productBounds;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Refine mask'),
+        actions: [
+          TextButton(
+            onPressed: busy ? null : () => Navigator.pop(context, current),
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: AbsorbPointer(
+          absorbing: busy,
+          child: Column(
+            children: [
+              const Text('Brush over the original to restore or erase.'),
+              const Text('Reprocessing starts from the original photo.'),
+              Expanded(
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: size.aspectRatio,
+                    child: LayoutBuilder(
+                      builder: (c, b) {
+                        final ratio = b.maxWidth / size.width;
+                        void mark(Offset point) => setState(
+                          () => strokes.add([
+                            point.dx / ratio,
+                            point.dy / ratio,
+                            size.shortestSide * radius,
+                            restore ? 1.0 : 0.0,
+                          ]),
+                        );
+                        return GestureDetector(
+                          onPanStart: (d) => mark(d.localPosition),
+                          onPanUpdate: (d) => mark(d.localPosition),
+                          onPanEnd: (_) => apply(),
+                          onTapUp: (d) {
+                            mark(d.localPosition);
+                            apply();
+                          },
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              CustomPaint(painter: Paper(0)),
+                              Opacity(
+                                opacity: .22,
+                                child: Image.file(
+                                  current.originalImage,
+                                  cacheWidth: 800,
+                                  fit: BoxFit.fill,
+                                ),
+                              ),
+                              Positioned.fromRect(
+                                rect: Rect.fromLTWH(
+                                  rect.left * ratio,
+                                  rect.top * ratio,
+                                  rect.width * ratio,
+                                  rect.height * ratio,
+                                ),
+                                child: Image.file(current.cutoutImage),
+                              ),
+                              if (!busy)
+                                CustomPaint(
+                                  painter: Brush(List.of(strokes), ratio),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              if (busy) const LinearProgressIndicator(),
+              Wrap(
+                children: [
+                  for (final r in [false, true])
+                    ChoiceChip(
+                      label: Text(r ? 'Restore' : 'Erase'),
+                      selected: r == restore,
+                      onSelected: (_) => setState(() => restore = r),
+                    ),
+                  TextButton(
+                    onPressed: () {
+                      strokes.clear();
+                      threshold = .5;
+                      apply();
+                    },
+                    child: const Text('Reset'),
+                  ),
+                ],
+              ),
+              const Text('Brush radius'),
+              Slider(
+                value: radius,
+                min: .005,
+                max: .15,
+                onChanged: (v) => setState(() => radius = v),
+              ),
+              const Text('Foreground threshold'),
+              Slider(
+                value: threshold,
+                min: .25,
+                max: .75,
+                onChanged: (v) => setState(() => threshold = v),
+                onChangeEnd: (_) => apply(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class Brush extends CustomPainter {
+  final List<List<double>> points;
+  final double ratio;
+  Brush(this.points, this.ratio);
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final point in points) {
+      canvas.drawCircle(
+        Offset(point[0], point[1]) * ratio,
+        point[2] * ratio,
+        Paint()
+          ..color = point[3] == 0
+              ? const Color(0x22ff0000)
+              : const Color(0x2200ff00),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(Brush old) => true;
+}
+
+Future<String?> prompt(BuildContext context, String title, String value) {
+  var text = value;
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(title),
+      content: TextFormField(
+        initialValue: value,
+        autofocus: true,
+        maxLines: 3,
+        onChanged: (v) => text = v,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (text.trim().isNotEmpty) Navigator.pop(c, text.trim());
+          },
+          child: const Text('Apply'),
+        ),
+      ],
+    ),
+  );
+}
+
+extension Tools on _Editor {
+  void template(int i) {
+    final t = kTemplates[i];
+    final dark = t.backgroundColor.computeLuminance() < .3;
+    p.style = i;
+    p.backgroundColor = t.backgroundColor;
+    p.texture = [0, 3, 0, 1, 2, 3, 1, 0][i];
+    p.layers.removeWhere((l) => l.id.startsWith('caption'));
+    p.margin = [.07, .09, .055, .08, .04, .1, .055, .04][i];
+    for (int j = 0; j < t.sampleTexts.length; j++) {
+      final size =
+          p.canvasWidth *
+          (j == 0 ? [.069, .064, .082, .045, .062, .056, .073, .089][i] : .032);
+      p.layers.add(
+        PosterLayer(
+          id: 'caption$j',
+          type: LayerType.text,
+          text: t.sampleTexts[j],
+          fontSize: size,
+          position: Offset(
+            p.canvasWidth / 2,
+            p.canvasHeight * (j == 0 ? .105 : .91),
+          ),
+          fontFamily: j == 0 && [0, 1, 3, 5].contains(i) ? 'Playfair' : 'Inter',
+          fontWeight: [2, 6, 7].contains(i)
+              ? FontWeight.bold
+              : FontWeight.normal,
+          letterSpacing:
+              p.canvasWidth *
+              (j == 1
+                  ? .006
+                  : i == 7
+                  ? -.003
+                  : .001),
+          textAlign: [4, 6, 7].contains(i) ? TextAlign.left : TextAlign.center,
+          textColor: dark
+              ? (i == 5 ? const Color(0xffe5cea3) : Colors.white)
+              : const Color(0xff191815),
+        ),
+      );
+    }
+    selected = null;
+    arrange(p, [0, 1, 0, 1, 2, 0, 2, 1][i]);
+  }
+
+  Future<void> tool(String name) async {
+    final l = layer;
+    if (name == 'Photos') {
+      final items = await pick(context);
+      if (items.isNotEmpty && mounted)
+        change(() {
+          p.layers.insertAll(0, items);
+          arrange(p, p.layout);
+        });
+      return;
+    }
+    if (name == 'Refine') {
+      final result = await Navigator.push<ProductCutout>(
+        context,
+        MaterialPageRoute(builder: (_) => Refine(l!.cutout!)),
+      );
+      if (result != null && mounted) change(() => l!.cutout = result);
+      return;
+    }
+    final values = List<double>.filled(7, 0);
+    final snapshot = p.toJsonString();
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, refresh) {
+          void edit(VoidCallback fn) {
+            rebuild(fn);
+            refresh(() {});
+          }
+
+          void close() => Navigator.pop(c);
+          Widget slider(
+            String title,
+            double v,
+            double min,
+            double max,
+            ValueChanged<double> fn,
+          ) => Row(
+            children: [
+              SizedBox(width: 114, child: Text(title)),
+              Expanded(
+                child: Slider(
+                  value: v.clamp(min, max),
+                  min: min,
+                  max: max,
+                  onChanged: (x) => edit(() => fn(x)),
+                ),
+              ),
+              Text(v.toStringAsFixed(2)),
+            ],
+          );
+          Widget colors(Color value, ValueChanged<Color> fn) => Wrap(
+            spacing: 6,
+            children: [
+              for (final color in [
+                ...kPaletteColors,
+                if (name == 'Background')
+                  PaletteColor('Transparent', Colors.transparent),
+              ])
+                IconButton(
+                  tooltip: color.name,
+                  style: IconButton.styleFrom(
+                    backgroundColor: color.color,
+                    side: const BorderSide(color: Colors.grey),
+                  ),
+                  onPressed: () => edit(() => fn(color.color)),
+                  icon: Icon(
+                    color.color == Colors.transparent
+                        ? Icons.grid_on
+                        : Icons.check,
+                    color:
+                        color.color == value ||
+                            color.color == Colors.transparent
+                        ? Colors.blue
+                        : Colors.transparent,
+                  ),
+                ),
+            ],
+          );
+          final text = l?.type == LayerType.text ? l : null;
+          Future<void> write([PosterLayer? target]) async {
+            final s = await prompt(c, 'Poster text', target?.text ?? '');
+            if (s == null || !c.mounted) return;
+            edit(() {
+              if (target != null) {
+                target.text = s;
+              } else {
+                final item = PosterLayer(
+                  id: id(),
+                  type: LayerType.text,
+                  text: s,
+                  position: Offset(p.canvasWidth / 2, p.canvasHeight / 2),
+                  fontSize: p.canvasWidth * .055,
+                  textColor:
+                      p.backgroundColor.a > 0 &&
+                          p.backgroundColor.computeLuminance() < .3
+                      ? Colors.white
+                      : Colors.black,
+                );
+                p.layers.add(item);
+                selected = item.id;
+              }
+            });
+            close();
+          }
+
+          return ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  TextButton(onPressed: close, child: const Text('Done')),
+                ],
+              ),
+              if (name == 'Templates')
+                for (int i = 0; i < kTemplates.length; i++)
+                  ListTile(
+                    leading: Container(
+                      width: 45,
+                      height: 52,
+                      color: kTemplates[i].backgroundColor,
+                      alignment: Alignment.center,
+                      child: Text(
+                        'Aa',
+                        style: TextStyle(
+                          fontFamily: [0, 1, 3, 5].contains(i)
+                              ? 'Playfair'
+                              : 'Inter',
+                          color: [5, 7].contains(i)
+                              ? Colors.white
+                              : Colors.black,
+                        ),
+                      ),
+                    ),
+                    title: Text(kTemplates[i].name),
+                    subtitle: Text(kTemplates[i].description),
+                    onTap: () {
+                      edit(() => template(i));
+                      close();
+                    },
+                  ),
+              if (name == 'Layers')
+                for (final item in p.layers.reversed)
+                  ListTile(
+                    selected: item == l,
+                    leading: item.cutout == null
+                        ? const Icon(Icons.title)
+                        : Image.file(
+                            item.cutout!.cutoutImage,
+                            width: 44,
+                            cacheWidth: 100,
+                          ),
+                    title: Text(
+                      item.cutout == null
+                          ? item.text
+                          : 'Product ${p.layers.indexOf(item) + 1}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () {
+                      edit(() => selected = item.id);
+                      close();
+                    },
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final d in [1, -1])
+                          action(
+                            d == 1 ? 'Forward' : 'Backward',
+                            d == 1 ? Icons.arrow_upward : Icons.arrow_downward,
+                            () {
+                              final i = p.layers.indexOf(item) + d;
+                              if (i >= 0 && i < p.layers.length)
+                                edit(() {
+                                  p.layers.remove(item);
+                                  p.layers.insert(i, item);
+                                });
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+              if (name == 'Layout') ...[
+                Wrap(
+                  children: [
+                    for (int i = 0; i < 3; i++)
+                      ChoiceChip(
+                        label: Text(['Balanced', 'Tall', 'Wide'][i]),
+                        selected: p.layout == i,
+                        onSelected: (_) => edit(() => arrange(p, i)),
+                      ),
+                  ],
+                ),
+                slider('Margins', p.margin, 0, .16, (v) {
+                  p.margin = v;
+                  arrange(p, p.layout);
+                }),
+                slider('Spacing', p.gap, 0, .14, (v) {
+                  p.gap = v;
+                  arrange(p, p.layout);
+                }),
+              ],
+              if (name == 'Background') ...[
+                colors(p.backgroundColor, (v) => p.backgroundColor = v),
+                Wrap(
+                  children: [
+                    for (int i = 0; i < 4; i++)
+                      ChoiceChip(
+                        label: Text(['Solid', 'Paper', 'Grid', 'Frame'][i]),
+                        selected: p.texture == i,
+                        onSelected: (_) => edit(() => p.texture = i),
+                      ),
+                  ],
+                ),
+              ],
+              if (name == 'Transform' && l != null) ...[
+                slider(
+                  'Scale',
+                  l.scale,
+                  .005,
+                  max(4, l.scale * 1.2),
+                  (v) => l.scale = v,
+                ),
+                slider('Rotation', l.rotation, -pi, pi, (v) => l.rotation = v),
+              ],
+              if (name == 'Text') ...[
+                FilledButton(
+                  onPressed: () => write(),
+                  child: const Text('Add text'),
+                ),
+                if (text != null) ...[
+                  ListTile(
+                    title: Text(text.text),
+                    trailing: const Icon(Icons.edit),
+                    onTap: () => write(text),
+                  ),
+                  Wrap(
+                    children: [
+                      for (final font in ['Inter', 'Playfair'])
+                        ChoiceChip(
+                          label: Text(font, style: TextStyle(fontFamily: font)),
+                          selected: text.fontFamily == font,
+                          onSelected: (_) => edit(() => text.fontFamily = font),
+                        ),
+                      action(
+                        'Bold',
+                        Icons.format_bold,
+                        () => edit(
+                          () => text.fontWeight =
+                              text.fontWeight == FontWeight.bold
+                              ? FontWeight.normal
+                              : FontWeight.bold,
+                        ),
+                      ),
+                      for (final a in [
+                        TextAlign.left,
+                        TextAlign.center,
+                        TextAlign.right,
+                      ])
+                        action(
+                          a.name,
+                          [
+                            Icons.format_align_left,
+                            Icons.format_align_right,
+                            Icons.format_align_center,
+                          ][a.index],
+                          () => edit(() => text.textAlign = a),
+                        ),
+                    ],
+                  ),
+                  slider(
+                    'Font size',
+                    text.fontSize,
+                    6,
+                    p.canvasWidth * .3,
+                    (v) => text.fontSize = v,
+                  ),
+                  slider(
+                    'Tracking',
+                    text.letterSpacing,
+                    -5,
+                    30,
+                    (v) => text.letterSpacing = v,
+                  ),
+                  colors(text.textColor, (v) => text.textColor = v),
+                ] else
+                  const Text('Select a text layer to change its lettering.'),
+              ],
+              if (name == 'Canvas')
+                for (final size in kCanvasPresets)
+                  ListTile(
+                    title: Text(size.name),
+                    subtitle: Text('${size.width} × ${size.height}'),
+                    onTap: () async {
+                      int w = size.width, h = size.height;
+                      if (size.name == 'Custom') {
+                        final s = await prompt(
+                          c,
+                          'Width × height (256–4096)',
+                          '${p.canvasWidth} x ${p.canvasHeight}',
+                        );
+                        if (!c.mounted || s == null) return;
+                        final match = RegExp(r'^(\d{3,4})\s*[xX×]\s*(\d{3,4})$')
+                            .firstMatch(s);
+                        if (match == null ||
+                            min(
+                                  w = int.parse(match[1]!),
+                                  h = int.parse(match[2]!),
+                                ) <
+                                256 ||
+                            max(w, h) > 4096 ||
+                            w * h > 12000000) {
+                          close();
+                          message(
+                            context,
+                            'Use 256–4096 px, up to 12 megapixels',
+                          );
+                          return;
+                        }
+                      }
+                      edit(() {
+                        for (final item in p.layers) {
+                          item.position = item.position.scale(
+                            w / p.canvasWidth,
+                            h / p.canvasHeight,
+                          );
+                          item.fontSize *= w / p.canvasWidth;
+                          item.letterSpacing *= w / p.canvasWidth;
+                        }
+                        p.canvasWidth = w;
+                        p.canvasHeight = h;
+                        arrange(p, p.layout);
+                      });
+                      close();
+                    },
+                  ),
+              if (name == 'Adjust') ...[
+                for (int i = 0; i < 7; i++)
+                  slider(
+                    [
+                      'Brightness',
+                      'Contrast',
+                      'Sharpness',
+                      'Exposure',
+                      'Saturation',
+                      'White balance',
+                      'Shadows',
+                    ][i],
+                    values[i],
+                    i == 2 ? 0 : -1,
+                    1,
+                    (v) => values[i] = v,
+                  ),
+                FilledButton(
+                  onPressed: () {
+                    close();
+                    run(() async {
+                      final path = await native.invokeMethod<String>('adjust', {
+                        'path': l!.cutout!.cutoutImage.path,
+                        'values': values,
+                      });
+                      if (mounted)
+                        change(
+                          () => l.cutout = l.cutout!.copyWith(
+                            cutoutImage: File(path!),
+                          ),
+                        );
+                    });
+                  },
+                  child: const Text('Apply adjustments'),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    if (mounted) rebuild(() => record(snapshot));
+  }
+}

@@ -1,122 +1,330 @@
+import 'dart:io';
+import 'dart:math';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp, ShadButton;
 
+import 'models/product_cutout.dart';
+import 'models/project.dart';
+import 'services/project_storage.dart';
+import 'utils/constants.dart';
+part 'editor.dart';
+part 'tools.dart';
+
+const native = MethodChannel('studio');
+final store = ProjectStorage();
+String id() => DateTime.now().microsecondsSinceEpoch.toString();
+Project newProject() => Project(
+  id: id(),
+  name: 'Poster ${DateTime.now().toString().substring(0, 16)}',
+  createdAt: DateTime.now(),
+  updatedAt: DateTime.now(),
+  canvasWidth: 1080,
+  canvasHeight: 1080,
+  backgroundColor: Colors.transparent,
+  layers: [],
+);
 void main() {
-  runApp(const MyApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 48000000;
+  runApp(
+    const ShadApp(
+      debugShowCheckedModeBanner: false,
+      title: kAppName,
+      home: Home(),
+    ),
+  );
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  // This widget is the root of your application.
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
-    );
-  }
+Future<ProductCutout> cut(
+  String path, [
+  double threshold = .5,
+  List<List<double>>? strokes,
+]) async {
+  final r = (await native.invokeListMethod<dynamic>('cut', {
+    'path': path,
+    'threshold': threshold,
+    'strokes': strokes,
+  }))!;
+  final rect = Rect.fromLTRB(
+    r[4].toDouble(),
+    r[5].toDouble(),
+    r[6].toDouble(),
+    r[7].toDouble(),
+  );
+  return ProductCutout(
+    id: id(),
+    originalImage: File(r[0]),
+    cutoutImage: File(r[1]),
+    originalSize: Size(r[2].toDouble(), r[3].toDouble()),
+    cutoutSize: rect.size,
+    productBounds: rect,
+  );
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
+void message(BuildContext c, Object text) {
+  if (c.mounted)
+    ScaffoldMessenger.of(c)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('$text')));
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
+Future<List<PosterLayer>> pick(BuildContext c, {List<XFile>? recovered}) async {
+  final result = <PosterLayer>[];
+  try {
+    final files = recovered ?? await ImagePicker().pickMultiImage();
+    if (files.isEmpty || !c.mounted) return result;
+    final progress = ValueNotifier<int>(0);
+    final nav = Navigator.of(c);
+    showDialog<void>(
+      context: c,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Removing backgrounds'),
+          content: ValueListenableBuilder(
+            valueListenable: progress,
+            builder: (_, i, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LinearProgressIndicator(value: i / files.length),
+                Text('$i of ${files.length} • On device'),
+              ],
             ),
-          ],
+          ),
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ),
     );
+    Object? error;
+    for (final f in files) {
+      try {
+        final product = await cut(f.path);
+        result.add(
+          PosterLayer(
+            id: id(),
+            type: LayerType.product,
+            position: Offset.zero,
+            cutout: product,
+          ),
+        );
+      } catch (e) {
+        error = e;
+      }
+      progress.value++;
+    }
+    if (nav.mounted) nav.pop();
+    if (error != null && c.mounted)
+      message(c, '${files.length - result.length} failed: $error');
+  } catch (e) {
+    if (c.mounted) message(c, e);
   }
+  return result;
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _Home();
+}
+
+class _Home extends State<Home> {
+  int tab = 0;
+  bool busy = false;
+  List<Project> projects = [];
+  late File prefs;
+  int preset = 0;
+  @override
+  void initState() {
+    super.initState();
+    init();
+  }
+
+  Future<void> init() async {
+    prefs = File('${(await getApplicationDocumentsDirectory()).path}/preset');
+    if (await prefs.exists())
+      preset = int.tryParse(await prefs.readAsString()) ?? 0;
+    await refresh();
+    final lost = await ImagePicker().retrieveLostData();
+    if (mounted && lost.files != null) create(lost.files);
+  }
+
+  Future<void> refresh() async {
+    final list = await store.listProjects();
+    if (mounted) setState(() => projects = list);
+  }
+
+  Future<void> open(Project p) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => Editor(p)));
+    await refresh();
+  }
+
+  Future<void> create([List<XFile>? files]) async {
+    if (busy) return;
+    busy = true;
+    final items = await pick(context, recovered: files);
+    busy = false;
+    if (items.isEmpty || !mounted) return;
+    final size = kCanvasPresets[preset];
+    final p = newProject()
+      ..canvasWidth = size.width
+      ..canvasHeight = size.height
+      ..layers = items;
+    arrange(p, 0);
+    await open(p);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        ['Cutout Studio', 'Create Poster', 'My Projects', 'Settings'][tab],
+        style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: -.8),
+      ),
+    ),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: tab,
+      onDestinationSelected: (i) {
+        if (i == 1) {
+          create();
+        } else {
+          setState(() => tab = i);
+        }
+      },
+      destinations: const [
+        NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+        NavigationDestination(
+          icon: Icon(Icons.add_box_outlined),
+          label: 'Create Poster',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.folder_outlined),
+          label: 'My Projects',
+        ),
+        NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
+      ],
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (tab == 3) ...[
+          const Text(
+            'Default canvas',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          for (int i = 0; i < 4; i++)
+            ListTile(
+              title: Text(kCanvasPresets[i].name),
+              trailing: i == preset ? const Icon(Icons.check) : null,
+              onTap: () async {
+                await prefs.writeAsString('$i');
+                setState(() => preset = i);
+              },
+            ),
+          const Divider(),
+          const ListTile(
+            leading: Icon(Icons.lock_outline),
+            title: Text('Offline processing'),
+            subtitle: Text(
+              'Photos and editable copies stay on this phone. Deleting a poster removes its layout. Shared cutouts remain in app storage until app data is cleared.',
+            ),
+          ),
+          ListTile(
+            title: const Text('Open source notices'),
+            onTap: () =>
+                showLicensePage(context: context, applicationName: kAppName),
+          ),
+        ] else ...[
+          if (tab == 0) ...[
+            Container(
+              decoration: BoxDecoration(
+                color: const Color(0xffeee8de),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              padding: const EdgeInsets.all(26),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.content_cut, size: 34),
+                  const SizedBox(height: 42),
+                  const Text(
+                    'Product photos,\nready to sell.',
+                    style: TextStyle(
+                      fontFamily: 'Playfair',
+                      fontSize: 36,
+                      height: 1.1,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Choose your photos. Backgrounds are removed on this device.',
+                  ),
+                  const SizedBox(height: 20),
+                  ShadButton(
+                    onPressed: create,
+                    child: const Text('Create New Poster'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 30),
+            const Text(
+              'Recent projects',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+          ],
+          if (projects.isEmpty)
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('No saved posters yet.'),
+            ),
+          for (final p in projects.take(tab == 0 ? 4 : projects.length))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: SizedBox.square(
+                dimension: 48,
+                child: ColoredBox(
+                  color: p.backgroundColor,
+                  child: FittedBox(child: art(p)),
+                ),
+              ),
+              title: Text(p.name),
+              subtitle: Text('${p.canvasWidth} × ${p.canvasHeight}'),
+              onTap: () => open(p),
+              trailing: IconButton(
+                tooltip: 'Delete project',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () async {
+                  if (await showDialog<bool>(
+                        context: context,
+                        builder: (c) => AlertDialog(
+                          title: Text('Delete ${p.name}?'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(c),
+                              child: const Text('Cancel'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(c, true),
+                              child: const Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      ) ==
+                      true) {
+                    await store.deleteProject(p.id);
+                    await refresh();
+                  }
+                },
+              ),
+            ),
+        ],
+      ],
+    ),
+  );
 }

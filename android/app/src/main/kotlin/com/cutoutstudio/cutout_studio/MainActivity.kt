@@ -25,7 +25,7 @@ class MainActivity : FlutterActivity() {
                 try {
                     val value: Any = when (call.method) {
                         "cut" -> cut(File(call.argument<String>("path")!!),
-                            call.argument<Double>("threshold") ?: .5)
+                            call.argument<Double>("threshold") ?: .5, call.argument<List<List<Double>>>("strokes").orEmpty())
                         "adjust" -> adjust(File(call.argument<String>("path")!!),
                             call.argument<List<Double>>("values")!!)
                         "save" -> save(call.argument<ByteArray>("png")!!, call.argument<Boolean>("jpg")!!)
@@ -86,7 +86,7 @@ class MainActivity : FlutterActivity() {
         check(temp.renameTo(file))
     }
 
-    private fun cut(file: File, threshold: Double): List<Any> {
+    private fun cut(file: File, threshold: Double, strokes: List<List<Double>>): List<Any> {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use {
             val buffer = ByteArray(65536)
@@ -98,8 +98,9 @@ class MainActivity : FlutterActivity() {
         }
         val key = digest.digest().joinToString("") { "%02x".format(it) }
         val src = File(filesDir,"$key.src")
-        val dest = File(filesDir,"$key-$threshold.png")
-        val info = File(filesDir,"$key-$threshold.bounds")
+        val token = if(strokes.isEmpty()) "$threshold" else java.util.UUID.randomUUID().toString()
+        val dest = File(filesDir,"$key-$token.png")
+        val info = File(filesDir,"$key-$token.bounds")
         fun result() = listOf(src.path,dest.path) + info.readText().split(",").map { it.toInt() }
         if (dest.exists() && info.exists() && src.exists()) return result()
         val image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d,header,_ ->
@@ -114,7 +115,14 @@ class MainActivity : FlutterActivity() {
         val h = image.height
         val cached = File(cacheDir,"$key.mask")
         val small = BitmapFactory.decodeFile(cached.path) ?: infer(image).also { it.write(cached) }
-        val mask = Bitmap.createScaledBitmap(small,w,h,true)
+        val mask = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(mask)
+        canvas.drawBitmap(small,null,Rect(0,0,w,h),Paint(Paint.FILTER_BITMAP_FLAG))
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+        for(point in strokes) {
+            brush.color = if(point[3]>0) Color.WHITE else Color.BLACK
+            canvas.drawCircle(point[0].toFloat(),point[1].toFloat(),point[2].toFloat(),brush)
+        }
         image.setHasAlpha(true)
         val row = IntArray(w)
         val alpha = IntArray(w)
