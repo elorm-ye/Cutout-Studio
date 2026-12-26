@@ -119,7 +119,7 @@ The downloadable build is produced by GitHub Actions. To develop locally, use th
 | Component | Tested configuration |
 | --- | --- |
 | Flutter / Dart | Flutter 3.50.4 stable, Dart 3.14.4 (CI); minimum Dart 3.13.1 |
-| Java | JDK 17 |
+| Java | JDK 21 for CI (Java 17 bytecode target) |
 | Android toolchain | Android SDK 36, NDK 28.2.13676358, command-line tools and platform-tools |
 | Target device | Android 10 (API 29) or newer, or an Android emulator |
 
