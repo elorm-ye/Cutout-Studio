@@ -289,7 +289,7 @@ class _Editor extends State<Editor> {
     final l = layer;
     if (l == null) return;
     setState(() {
-      final pos = l.position + d.focalPointDelta / fit;
+      final pos = l.position + d.focalPointDelta;
       l.position = Offset(
         pos.dx.clamp(0, p.canvasWidth.toDouble()),
         pos.dy.clamp(0, p.canvasHeight.toDouble()),
