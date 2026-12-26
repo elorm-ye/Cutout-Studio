@@ -13,6 +13,44 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('dragging a cutout tracks the finger on a portrait phone', (t) async {
+    t.view.physicalSize = const Size(360, 760);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final file = File('android/app/src/main/res/mipmap-xhdpi/ic_launcher.png');
+    final p = newProject()
+      ..canvasWidth = 800
+      ..canvasHeight = 1000;
+    p.layers.add(
+      PosterLayer(
+        id: 'shoe',
+        type: LayerType.product,
+        position: const Offset(400, 500),
+        cutout: ProductCutout(
+          id: 'shoe',
+          originalImage: file,
+          cutoutImage: file,
+          originalSize: const Size(250, 250),
+          cutoutSize: const Size(250, 250),
+          productBounds: const Rect.fromLTWH(0, 0, 250, 250),
+        ),
+      ),
+    );
+    await t.pumpWidget(MaterialApp(home: Editor(p)));
+    await t.pumpAndSettle();
+    final image = find.byWidgetPredicate(
+      (widget) => widget is Image && widget.width == 250,
+    );
+    final start = t.getCenter(image);
+    final gesture = await t.startGesture(start);
+    await gesture.moveBy(const Offset(10, 0));
+    await t.pump();
+    await gesture.moveBy(const Offset(30, 0));
+    await t.pump();
+    await gesture.up();
+    await t.pumpAndSettle();
+    expect(t.getCenter(image).dx - start.dx, closeTo(30, 3));
+  });
   testWidgets(
     'mobile studio switches panels and loads an editable portrait design',
     (t) async {
