@@ -9,8 +9,8 @@ and ONNX Runtime class packaging, and exercises three sequential model inference
 on an Android emulator using the actual APK. New app versions publish previews
 automatically after every check passes. A failed build or test will not publish a release.
 
-The preview uses the standard Android debug signing configuration if no owner signing
-key is supplied. It is installable but not a production-signed build. A new temporary
+The preview uses a temporary signing key if no owner signing key is supplied. The
+instrumentation APK is signed with that same key for the emulator test. It is installable but not a production-signed build. A new temporary
 key may prevent in-place upgrades. Do not uninstall without preserving important data.
 
 ## Publish another preview

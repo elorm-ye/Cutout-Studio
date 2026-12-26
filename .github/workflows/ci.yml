@@ -53,6 +53,17 @@ jobs:
         shell: bash
         run: |
           if [[ -z "$KEYSTORE_BASE64" && -z "$ANDROID_KEYSTORE_PASSWORD" && -z "$ANDROID_KEY_ALIAS" && -z "$ANDROID_KEY_PASSWORD" ]]; then
+            # Use one ephemeral preview key for the app and its test APK.
+            # This makes matching the test signature deterministic.
+            umask 077
+            preview_password="$(openssl rand -hex 24)"
+            echo "::add-mask::$preview_password"
+            keytool -genkeypair -noprompt -keyalg RSA -keysize 2048 -validity 3650 \
+              -keystore "$RUNNER_TEMP/android-release.jks" -storetype PKCS12 \
+              -storepass "$preview_password" -keypass "$preview_password" \
+              -alias preview -dname "CN=Cutout Studio Preview"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/android-release.jks" >> "$GITHUB_ENV"
+            echo "PREVIEW_SIGNING_PASSWORD=$preview_password" >> "$GITHUB_ENV"
             echo "owner_signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -72,6 +83,11 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
         shell: bash
         run: |
+          if [[ -n "${PREVIEW_SIGNING_PASSWORD:-}" ]]; then
+            export ANDROID_KEYSTORE_PASSWORD="$PREVIEW_SIGNING_PASSWORD"
+            export ANDROID_KEY_ALIAS=preview
+            export ANDROID_KEY_PASSWORD="$PREVIEW_SIGNING_PASSWORD"
+          fi
           flutter config --jdk-dir "$JAVA_HOME"
           # A Maven 429 is transient. Give the service time to recover,
           # but fail normally for compilation or other errors.
@@ -109,10 +125,33 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
         shell: bash
         run: |
+          if [[ -n "${PREVIEW_SIGNING_PASSWORD:-}" ]]; then
+            export ANDROID_KEYSTORE_PASSWORD="$PREVIEW_SIGNING_PASSWORD"
+            export ANDROID_KEY_ALIAS=preview
+            export ANDROID_KEY_PASSWORD="$PREVIEW_SIGNING_PASSWORD"
+          fi
           (cd android && ./gradlew :app:assembleReleaseAndroidTest --no-daemon)
           test_apk="$(find build/app/outputs/apk/androidTest -type f -name '*.apk' -print -quit)"
           test -n "$test_apk"
-          cp "$test_apk" "$RUNNER_TEMP/cutout-smoke.apk"
+          # Android requires an identical signing certificate on the target
+          # and instrumentation APKs. Re-sign the test with the app's key.
+          if [[ -z "${ANDROID_KEYSTORE_PATH:-}" ]]; then
+            export ANDROID_KEYSTORE_PATH="$HOME/.android/debug.keystore"
+            export ANDROID_KEYSTORE_PASSWORD=android
+            export ANDROID_KEY_ALIAS=androiddebugkey
+            export ANDROID_KEY_PASSWORD=android
+          fi
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          "$apksigner" sign --ks "$ANDROID_KEYSTORE_PATH" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/cutout-smoke.apk" "$test_apk"
+          cert_digest() {
+            "$apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+          }
+          app_cert="$(cert_digest dist/cutout-studio.apk)"
+          test_cert="$(cert_digest "$RUNNER_TEMP/cutout-smoke.apk")"
+          [[ -n "$app_cert" && "$app_cert" == "$test_cert" ]]
           (cd android && ./gradlew --stop)
 
       - name: Enable KVM for the Android emulator
@@ -189,7 +228,7 @@ jobs:
           if [[ "$OWNER_SIGNED" == "true" ]]; then
             signing="Signed with the repository owner's Android release key."
           else
-            signing="Test APK signed with a temporary debug key. Upgrading over a differently signed install may require uninstalling it first; preserve your data before uninstalling."
+            signing="Test APK signed with a temporary preview key. Upgrading over a differently signed install may require uninstalling it first; preserve your data before uninstalling."
           fi
           printf '%s\n\n%s\n\n%s\n' \
             "An offline preview of the product-photo and poster editor. Android 10 or newer. Includes ONNX Runtime release packaging and memory cleanup fixes." \
