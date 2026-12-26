@@ -6,6 +6,7 @@ import 'package:cutout_studio/models/product_cutout.dart';
 
 import 'dart:io';
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:cutout_studio/services/project_storage.dart';
@@ -13,44 +14,231 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('dragging a cutout tracks the finger on a portrait phone', (t) async {
-    t.view.physicalSize = const Size(360, 760);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.reset);
-    final file = File('android/app/src/main/res/mipmap-xhdpi/ic_launcher.png');
-    final p = newProject()
-      ..canvasWidth = 800
-      ..canvasHeight = 1000;
-    p.layers.add(
-      PosterLayer(
-        id: 'shoe',
-        type: LayerType.product,
-        position: const Offset(400, 500),
-        cutout: ProductCutout(
-          id: 'shoe',
-          originalImage: file,
-          cutoutImage: file,
-          originalSize: const Size(250, 250),
-          cutoutSize: const Size(250, 250),
-          productBounds: const Rect.fromLTWH(0, 0, 250, 250),
+  for (final (scale, rotation, zoomed) in [
+    (1.0, 0.0, false),
+    (.5, 0.0, false),
+    (1.0, pi / 2, false),
+    (.7, pi / 4, true),
+  ]) {
+    testWidgets(
+      'drag tracks finger at scale $scale, rotation $rotation, zoom $zoomed',
+      (t) async {
+        t.view.physicalSize = const Size(360, 760);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final file = File(
+          'android/app/src/main/res/mipmap-xhdpi/ic_launcher.png',
+        );
+        final p = newProject()
+          ..canvasWidth = 800
+          ..canvasHeight = 1000;
+        p.layers.add(
+          PosterLayer(
+            id: 'shoe',
+            type: LayerType.product,
+            position: const Offset(400, 500),
+            scale: scale,
+            rotation: rotation,
+            cutout: ProductCutout(
+              id: 'shoe',
+              originalImage: file,
+              cutoutImage: file,
+              originalSize: const Size(250, 250),
+              cutoutSize: const Size(250, 250),
+              productBounds: const Rect.fromLTWH(0, 0, 250, 250),
+            ),
+          ),
+        );
+        await t.pumpWidget(MaterialApp(home: Editor(p)));
+        await t.pumpAndSettle();
+        if (zoomed) {
+          await t.tap(find.byTooltip('Zoom in'));
+          await t.pumpAndSettle();
+        }
+        final image = find.byWidgetPredicate(
+          (widget) => widget is Image && widget.width == 250,
+        );
+        final start = t.getCenter(image);
+        final gesture = await t.startGesture(start);
+        await gesture.moveBy(const Offset(10, 0));
+        await t.pump();
+        await gesture.moveBy(const Offset(30, 15));
+        await t.pump();
+        expect((t.getCenter(image) - start).dx, closeTo(30, 3));
+        expect((t.getCenter(image) - start).dy, closeTo(15, 3));
+        await gesture.moveBy(const Offset(15, 10));
+        await t.pump();
+        await gesture.up();
+        await t.pumpAndSettle();
+        final moved = t.getCenter(image) - start;
+        expect(moved.dx, closeTo(45, 3));
+        expect(moved.dy, closeTo(25, 3));
+        await t.tap(find.byTooltip('Undo'));
+        await t.pumpAndSettle();
+        expect(t.getCenter(image).dx, closeTo(start.dx, .1));
+        expect(t.getCenter(image).dy, closeTo(start.dy, .1));
+      },
+    );
+  }
+  testWidgets(
+    'refine retains threshold and strokes after reopening and reset',
+    (t) async {
+      final file = File(
+        'android/app/src/main/res/mipmap-xhdpi/ic_launcher.png',
+      );
+      final calls = <Map<dynamic, dynamic>>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        expect(call.method, 'cut');
+        calls.add(call.arguments as Map<dynamic, dynamic>);
+        return [file.path, file.path, 96, 96, 0, 0, 96, 96];
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+      var product = await cut(file.path);
+      final project = newProject()
+        ..layers.add(
+          PosterLayer(
+            id: 'shoe',
+            type: LayerType.product,
+            position: const Offset(540, 540),
+            cutout: product,
+          ),
+        );
+      Future<void> open() async {
+        await t.tap(find.text('Refine'));
+        await t.pumpAndSettle();
+      }
+
+      Future<void> apply() async {
+        await t.tap(find.text('Apply'));
+        await t.pumpAndSettle();
+      }
+
+      Future<void> paint(Offset fraction) async {
+        final image = find
+            .descendant(of: find.byType(Refine), matching: find.byType(Image))
+            .first;
+        final rect = t.getRect(image);
+        await t.tapAt(
+          rect.topLeft +
+              Offset(rect.width * fraction.dx, rect.height * fraction.dy),
+        );
+        await t.pumpAndSettle();
+      }
+
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return TextButton(
+                  onPressed: () async {
+                    final result = await Navigator.push<ProductCutout>(
+                      context,
+                      MaterialPageRoute(builder: (_) => Refine(product)),
+                    );
+                    if (result != null) {
+                      // Simulate editor's JSON snapshot and a reopened saved project.
+                      project.layers.single.cutout = result;
+                      product = Project.fromJsonString(project.toJsonString())
+                          .layers
+                          .single
+                          .cutout!;
+                    }
+                  },
+                  child: const Text('Refine'),
+                );
+              },
+            ),
+          ),
         ),
-      ),
-    );
-    await t.pumpWidget(MaterialApp(home: Editor(p)));
-    await t.pumpAndSettle();
-    final image = find.byWidgetPredicate(
-      (widget) => widget is Image && widget.width == 250,
-    );
-    final start = t.getCenter(image);
-    final gesture = await t.startGesture(start);
-    await gesture.moveBy(const Offset(10, 0));
-    await t.pump();
-    await gesture.moveBy(const Offset(30, 0));
-    await t.pump();
-    await gesture.up();
-    await t.pumpAndSettle();
-    expect(t.getCenter(image).dx - start.dx, closeTo(30, 3));
-  });
+      );
+      await open();
+      final threshold = find.byType(Slider).last;
+      await t.tapAt(t.getCenter(threshold) + const Offset(60, 0));
+      await t.pumpAndSettle();
+      final changedThreshold = calls.last['threshold'];
+      expect(changedThreshold, isNot(.5));
+      await paint(const Offset(.35, .5));
+      final firstStroke = List<dynamic>.of(
+        (calls.last['strokes'] as List).single as List,
+      );
+      await apply();
+      await open();
+      expect(t.widget<Slider>(threshold).value, changedThreshold);
+      await t.tap(find.text('Restore'));
+      await t.pumpAndSettle();
+      await paint(const Offset(.65, .5));
+      final strokes = calls.last['strokes'] as List;
+      expect(strokes, hasLength(2));
+      expect(strokes.first, firstStroke);
+      expect((strokes.last as List).last, 1.0);
+      expect(calls.last['threshold'], changedThreshold);
+      await apply();
+      await open();
+      await t.tap(find.text('Reset'));
+      await t.pumpAndSettle();
+      expect(calls.last['strokes'], isEmpty);
+      expect(calls.last['threshold'], .5);
+      await apply();
+      expect(product.maskStrokes, isEmpty);
+      expect(product.maskThreshold, .5);
+    },
+  );
+  test(
+    'mask state round trips, copies independently and loads legacy projects',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('mask-history-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final points = <List<double>>[
+        [12, 25, 4, 0],
+      ];
+      final product = ProductCutout(
+        id: 'shoe',
+        originalImage: File('src'),
+        cutoutImage: File('png'),
+        originalSize: const Size(96, 96),
+        cutoutSize: const Size(96, 96),
+        productBounds: const Rect.fromLTWH(0, 0, 96, 96),
+        maskThreshold: .62,
+        maskStrokes: points,
+      );
+      points.single[0] = 99;
+      expect(product.maskStrokes.single.first, 12.0);
+      final copy = product.copyWith(cutoutImage: File('adjusted'));
+      expect(copy.maskStrokes, product.maskStrokes);
+      expect(copy.maskThreshold, .62);
+      final p = newProject()
+        ..layers.add(
+          PosterLayer(
+            id: 'shoe',
+            type: LayerType.product,
+            position: Offset.zero,
+            cutout: copy,
+          ),
+        );
+      final storage = ProjectStorage();
+      await storage.saveProject(p);
+      final loaded = (await ProjectStorage().loadProject(p.id))!
+          .layers
+          .single
+          .cutout!;
+      expect(loaded.maskStrokes, product.maskStrokes);
+      expect(loaded.maskThreshold, .62);
+      final json = product.toJson()
+        ..remove('maskThreshold')
+        ..remove('maskStrokes');
+      final legacy = ProductCutout.fromJson(json);
+      expect(legacy.maskThreshold, .5);
+      expect(legacy.maskStrokes, isEmpty);
+    },
+  );
   testWidgets(
     'mobile studio switches panels and loads an editable portrait design',
     (t) async {

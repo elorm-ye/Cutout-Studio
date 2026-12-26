@@ -36,7 +36,7 @@ The screenshots and GIF were captured from Flutter widgets using a sample cutout
 ## Make a poster
 
 1. **Import your photos.** Tap **Create New Poster** on Home, or tap a template to start with that design. Select one or more photos in the Android picker. For an offline session, choose files already stored on the phone.
-2. **Check each cutout.** The checkerboard represents transparency. Select a product and open **Refine**. Use **Restore** to paint back missing details or **Erase** to remove unwanted areas. Adjust the foreground threshold for a broader correction.
+2. **Check each cutout.** The checkerboard represents transparency. Select a product and open **Refine**. Use **Restore** to paint back missing details or **Erase** to remove unwanted areas. Adjust the foreground threshold for a broader correction. Applied brush edits and the threshold are retained when you reopen Refine or save the project. Reset clears these corrections.
 3. **Choose the canvas.** Use the size menu above the artboard. New installations default to **4:5 Portrait**. Change the starting size in **Settings**, or enter a custom size for one project.
 4. **Arrange the products.** Open **Assets** for templates or **Layout** for Balanced, Tall and Wide arrangements. Adjust margins and spacing before positioning individual products.
 5. **Edit the offer.** Select a caption and open **Text** to change the wording, font, size, tracking, alignment or colour. Add separate text layers for prices, sizes, contact information or a shop name.
@@ -85,13 +85,13 @@ To recreate the preview, choose **4:5 Portrait**, import a single product and se
 
 ## Build and install
 
-This repository contains the Flutter source and bundled assets. APKs are generated locally and excluded from Git. The commands below produce **debug builds** for testing.
+This repository contains the Flutter source and bundled assets. APKs are excluded from Git. The commands below produce **debug builds** for testing. GitHub Actions runs analysis and tests and publishes a debug APK artifact for successful builds on the [Actions tab](https://github.com/elorm-ye/Cutout-Studio/actions).
 
 ### Prerequisites
 
 | Component | Tested configuration |
 | --- | --- |
-| Flutter / Dart | Flutter 3.47.1 stable, Dart 3.13.1 |
+| Flutter / Dart | Flutter 3.50.4 stable, Dart 3.14.4 (CI); minimum Dart 3.13.1 |
 | Java | JDK 17 |
 | Android toolchain | Android SDK 36, NDK 28.2.13676358, command-line tools and platform-tools |
 | Target device | Android 10 (API 29) or newer, or an Android emulator |

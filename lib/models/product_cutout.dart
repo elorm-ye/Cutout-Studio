@@ -14,6 +14,9 @@ class ProductCutout {
   Size cutoutSize; // size of the cutout image
   Rect productBounds; // detected product bounding box in source photo
   double maskConfidence; // segmentation confidence (0-1)
+  final double maskThreshold;
+  // Each stroke stores source x, y, radius and restore (1) / erase (0).
+  final List<List<double>> maskStrokes;
 
   // Transform state on the canvas.
   Offset position; // centre position on canvas
@@ -33,13 +36,18 @@ class ProductCutout {
     required this.cutoutSize,
     required this.productBounds,
     this.maskConfidence = 0.0,
+    this.maskThreshold = .5,
+    List<List<double>> maskStrokes = const [],
     Offset? position,
     this.scale = 1.0,
     this.rotation = 0.0,
     this.zIndex = 0,
     this.flipHorizontal = false,
     this.flipVertical = false,
-  }) : position = position ?? Offset.zero;
+  }) : position = position ?? Offset.zero,
+       maskStrokes = List.unmodifiable(
+         maskStrokes.map((stroke) => List<double>.unmodifiable(stroke)),
+       );
 
   /// Create a deep copy with a new id (for duplicate).
   ProductCutout copyWith({
@@ -50,6 +58,8 @@ class ProductCutout {
     Size? cutoutSize,
     Rect? productBounds,
     double? maskConfidence,
+    double? maskThreshold,
+    List<List<double>>? maskStrokes,
     Offset? position,
     double? scale,
     double? rotation,
@@ -65,6 +75,8 @@ class ProductCutout {
       cutoutSize: cutoutSize ?? this.cutoutSize,
       productBounds: productBounds ?? this.productBounds,
       maskConfidence: maskConfidence ?? this.maskConfidence,
+      maskThreshold: maskThreshold ?? this.maskThreshold,
+      maskStrokes: maskStrokes ?? this.maskStrokes,
       position: position ?? this.position,
       scale: scale ?? this.scale,
       rotation: rotation ?? this.rotation,
@@ -95,6 +107,8 @@ class ProductCutout {
       'productBoundsRight': productBounds.right,
       'productBoundsBottom': productBounds.bottom,
       'maskConfidence': maskConfidence,
+      'maskThreshold': maskThreshold,
+      'maskStrokes': maskStrokes,
       'positionDx': position.dx,
       'positionDy': position.dy,
       'scale': scale,
@@ -127,6 +141,13 @@ class ProductCutout {
             (json['productBoundsTop'] as num).toDouble(),
       ),
       maskConfidence: (json['maskConfidence'] as num).toDouble(),
+      maskThreshold: (json['maskThreshold'] as num?)?.toDouble() ?? .5,
+      maskStrokes: (json['maskStrokes'] as List? ?? const [])
+          .map(
+            (stroke) =>
+                (stroke as List).map((v) => (v as num).toDouble()).toList(),
+          )
+          .toList(),
       position: Offset(
         (json['positionDx'] as num).toDouble(),
         (json['positionDy'] as num).toDouble(),

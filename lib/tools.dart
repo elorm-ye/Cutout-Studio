@@ -8,10 +8,13 @@ class Refine extends StatefulWidget {
 }
 
 class _Refine extends State<Refine> {
-  double radius = .04, threshold = .5;
+  double radius = .04;
+  late double threshold = widget.product.maskThreshold;
   bool restore = false, busy = false;
-  final strokes = <List<double>>[];
-  int rendered = 0;
+  late final strokes = widget.product.maskStrokes
+      .map((stroke) => List<double>.of(stroke))
+      .toList();
+  late int rendered = strokes.length;
   late ProductCutout current = widget.product;
   Future<void> apply() async {
     setState(() => busy = true);
@@ -19,7 +22,16 @@ class _Refine extends State<Refine> {
       final result = await cut(current.originalImage.path, threshold, strokes);
       if (mounted) {
         setState(() {
-          current = result;
+          current = current.copyWith(
+            originalImage: result.originalImage,
+            cutoutImage: result.cutoutImage,
+            originalSize: result.originalSize,
+            cutoutSize: result.cutoutSize,
+            productBounds: result.productBounds,
+            maskConfidence: result.maskConfidence,
+            maskThreshold: result.maskThreshold,
+            maskStrokes: result.maskStrokes,
+          );
           rendered = strokes.length;
         });
       }
@@ -50,7 +62,7 @@ class _Refine extends State<Refine> {
           child: Column(
             children: [
               const Text('Brush over the original to restore or erase.'),
-              const Text('Reprocessing starts from the original photo.'),
+              const Text('Previous brush edits are kept when refining again.'),
               Expanded(
                 child: Center(
                   child: AspectRatio(

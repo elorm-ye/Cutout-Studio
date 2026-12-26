@@ -114,6 +114,7 @@ Widget art(
   bool thumbnail = false,
   String? selected,
   void Function(PosterLayer)? select,
+  void Function(PosterLayer, ScaleStartDetails)? start,
   void Function(ScaleUpdateDetails)? update,
   VoidCallback? end,
 }) {
@@ -151,7 +152,7 @@ Widget art(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => select?.call(l),
-                      onScaleStart: (_) => select?.call(l),
+                      onScaleStart: start == null ? null : (d) => start(l, d),
                       onScaleUpdate: update,
                       onScaleEnd: (_) => end?.call(),
                       child: DecoratedBox(
@@ -251,6 +252,8 @@ class _Editor extends State<Editor> {
   bool pan = false, preview = false, dirty = true, working = false;
   double fit = 1, startScale = 1, startAngle = 0;
   String? before;
+  Offset? previousFocalPoint;
+  bool firstDragUpdate = false;
   @override
   void dispose() {
     zoom.dispose();
@@ -284,12 +287,36 @@ class _Editor extends State<Editor> {
     setState(() => selected = l.id);
   }
 
+  void startDrag(PosterLayer l, ScaleStartDetails d) {
+    choose(l);
+    previousFocalPoint = d.focalPoint;
+    firstDragUpdate = true;
+  }
+
   void drag(ScaleUpdateDetails d) {
-    before ??= p.toJsonString();
     final l = layer;
-    if (l == null) return;
+    final previous = previousFocalPoint;
+    final canvas = capture.currentContext?.findRenderObject() as RenderBox?;
+    previousFocalPoint = d.focalPoint;
+    if (l == null || previous == null || canvas == null) return;
+    // The gesture detector is inside the layer's rotation and scale.
+    // Map both global points into the stable artboard coordinate system.
+    var delta =
+        canvas.globalToLocal(d.focalPoint) - canvas.globalToLocal(previous);
+    if (firstDragUpdate && delta == Offset.zero) {
+      // Flutter starts recognition after the touch slop is exceeded; the
+      // start and first update can have the same global focal point. Keep
+      // that first reported movement, undoing the layer's local transform.
+      final local = d.focalPointDelta * startScale;
+      delta = Offset(
+        local.dx * cos(startAngle) - local.dy * sin(startAngle),
+        local.dx * sin(startAngle) + local.dy * cos(startAngle),
+      );
+    }
+    firstDragUpdate = false;
+    before ??= p.toJsonString();
     setState(() {
-      final pos = l.position + d.focalPointDelta;
+      final pos = l.position + delta;
       l.position = Offset(
         pos.dx.clamp(0, p.canvasWidth.toDouble()),
         pos.dy.clamp(0, p.canvasHeight.toDouble()),
@@ -300,6 +327,8 @@ class _Editor extends State<Editor> {
   }
 
   void finish() {
+    previousFocalPoint = null;
+    firstDragUpdate = false;
     final l = layer;
     if (l == null) return;
     setState(() {
@@ -656,6 +685,7 @@ class _Editor extends State<Editor> {
                                                         ? selected
                                                         : null,
                                                     select: choose,
+                                                    start: startDrag,
                                                     update: drag,
                                                     end: finish,
                                                   ),

@@ -82,6 +82,8 @@ Future<ProductCutout> cut(
     originalSize: Size(r[2].toDouble(), r[3].toDouble()),
     cutoutSize: rect.size,
     productBounds: rect,
+    maskThreshold: threshold,
+    maskStrokes: strokes ?? const [],
   );
 }
 
