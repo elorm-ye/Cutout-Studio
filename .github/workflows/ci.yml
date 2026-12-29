@@ -11,6 +11,13 @@ permissions:
   contents: read
 
 jobs:
+  verify-signer-parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tool -p test_android_signer.py
+
   analyze-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -26,7 +33,7 @@ jobs:
 
   build-android:
     runs-on: ubuntu-latest
-    needs: analyze-and-test
+    needs: [analyze-and-test, verify-signer-parser]
     timeout-minutes: 50
     outputs:
       owner_signed: ${{ steps.verify.outputs.owner_signed }}
@@ -132,7 +139,13 @@ jobs:
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
             --v4-signing-enabled false \
             --out dist/cutout-studio.apk build/app/outputs/flutter-apk/app-release.apk
-          "$apksigner" verify --verbose --print-certs dist/cutout-studio.apk
+          certs="$("$apksigner" verify --verbose --print-certs dist/cutout-studio.apk)"
+          printf '%s\n' "$certs"
+          if [[ "$OWNER_SIGNED" == "true" ]]; then
+            cert="$(python3 tool/verify_android_signer.py --expected "$EXPECTED_CERT" <<< "$certs")"
+          else
+            cert="$(python3 tool/verify_android_signer.py <<< "$certs")"
+          fi
           version="$(awk '/^version:/ {split($2, v, "+"); print v[1]}' pubspec.yaml)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf '%s\n' "$version" > dist/version.txt
@@ -147,13 +160,6 @@ jobs:
           actual_version="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
           [[ "$actual_package" == "com.cutoutstudio.cutout_studio" && "$actual_code" == "$GITHUB_RUN_NUMBER" && "$actual_version" == "$version" ]]
           if [[ "$OWNER_SIGNED" == "true" ]]; then
-            certs="$("$apksigner" verify --print-certs cutout-studio.apk)"
-            cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certs")"
-            count="$(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' <<< "$certs")"
-            if [[ "$count" != "1" || ! "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ || "$cert" != "$EXPECTED_CERT" ]]; then
-              echo "::error::Permanent signing certificate does not match the pinned ANDROID_SIGNING_CERT_SHA256 repository variable."
-              exit 1
-            fi
             python3 - "$version" "$cert" <<'PY'
           import hashlib, json, os, pathlib, sys
           apk = pathlib.Path("cutout-studio.apk")
@@ -202,7 +208,7 @@ jobs:
             --v4-signing-enabled false \
             --out "$RUNNER_TEMP/cutout-smoke.apk" "$test_apk"
           cert_digest() {
-            "$apksigner" verify --print-certs "$1" | awk '/certificate SHA-256 digest/ {print $NF; exit}'
+            "$apksigner" verify --verbose --print-certs "$1" | python3 tool/verify_android_signer.py
           }
           "$apksigner" verify --verbose --print-certs "$RUNNER_TEMP/cutout-smoke.apk"
           app_cert="$(cert_digest dist/cutout-studio.apk)"
