@@ -4,13 +4,15 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart'
-    show LicenseRegistry, LicenseEntryWithLineBreaks;
+    show LicenseRegistry, LicenseEntryWithLineBreaks, TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp, ShadButton;
 
+import 'app_updates_screen.dart';
+import 'services/app_update_service.dart';
 import 'models/product_cutout.dart';
 import 'models/project.dart';
 import 'services/project_storage.dart';
@@ -239,7 +241,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => _Home();
 }
 
-class _Home extends State<Home> {
+class _Home extends State<Home> with WidgetsBindingObserver {
   int tab = 0;
   bool busy = true;
   List<Project> projects = [];
@@ -248,7 +250,39 @@ class _Home extends State<Home> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     init();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkForUpdates();
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (!mounted || busy || ModalRoute.of(context)?.isCurrent != true) return;
+    try {
+      final check = await AppUpdateService.instance.automaticCheck();
+      final update = check?.available;
+      if (update == null || !mounted || busy || ModalRoute.of(context)?.isCurrent != true) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Cutout Studio v${update.version} is available'),
+        action: SnackBarAction(label: 'View', onPressed: _openUpdates),
+      ));
+    } catch (_) {
+      // No network connection must never block editing.
+    }
+  }
+
+  void _openUpdates() {
+    if (!mounted || busy || ModalRoute.of(context)?.isCurrent != true) return;
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const AppUpdatesScreen()));
   }
 
   Future<void> init() async {
@@ -270,7 +304,10 @@ class _Home extends State<Home> {
     } finally {
       busy = false;
     }
-    if (mounted && recovered != null) create(recovered, null, wasOverlay);
+    if (mounted && recovered != null) {
+      await create(recovered, null, wasOverlay);
+    }
+    if (mounted) _checkForUpdates();
   }
 
   Future<void> refresh() async {
@@ -376,6 +413,13 @@ class _Home extends State<Home> {
               'Photos and editable copies stay on this phone. Deleting a poster removes its layout. Shared cutouts remain in app storage until app data is cleared.',
             ),
           ),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            ListTile(
+              leading: const Icon(Icons.system_update_outlined),
+              title: const Text('App updates'),
+              subtitle: const Text('Check and install verified updates'),
+              onTap: _openUpdates,
+            ),
           ListTile(
             title: const Text('Open source notices'),
             onTap: () =>

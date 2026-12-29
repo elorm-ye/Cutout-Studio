@@ -1,7 +1,7 @@
 name: cutout_studio
 description: Offline product photography and poster editor
 publish_to: none
-version: 1.1.0+3
+version: 1.2.0+4
 environment:
   sdk: ^3.13.1
 dependencies:
@@ -10,6 +10,7 @@ dependencies:
   shadcn_ui: ^0.45.0
   path_provider: ^2.1.2
   image_picker: ^1.1.2
+  crypto: ^3.0.8
 dev_dependencies:
   flutter_test:
     sdk: flutter

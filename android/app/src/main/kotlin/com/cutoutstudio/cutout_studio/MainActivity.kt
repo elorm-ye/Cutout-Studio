@@ -18,9 +18,11 @@ class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val env by lazy { OrtEnvironment.getEnvironment() }
     private var session: OrtSession? = null
+    private var updateChannel: UpdateChannel? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        updateChannel = UpdateChannel(this, engine.dartExecutor.binaryMessenger)
         MethodChannel(engine.dartExecutor.binaryMessenger, "studio").setMethodCallHandler { call, result ->
             worker.execute {
                 try {
@@ -45,6 +47,12 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        updateChannel?.close()
+        updateChannel = null
+        super.cleanUpFlutterEngine(engine)
     }
 
     override fun onDestroy() {

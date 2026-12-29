@@ -19,7 +19,7 @@
 
 Product photography made simple. Remove backgrounds from your shop photos, build a ready-to-post sales design, and keep your editable projects on your own device.
 
-**No subscription, account, internet connection or model download is required.** The AI model and fonts ship with the app. Android 10 or newer is required.
+**No subscription, account, internet connection or model download is required for editing.** Optional app update checks use GitHub. The AI model and fonts ship with the app. Android 10 or newer is required.
 
 ## Download & install
 
@@ -27,7 +27,7 @@ Product photography made simple. Remove backgrounds from your shop photos, build
 2. On your Android phone, open the downloaded `cutout-studio.apk` file and follow Android's installation prompts. If asked, allow installs from your browser or file manager for this installation.
 3. Open **Cutout Studio** and select photos from your gallery.
 
-> **Preview builds:** The downloadable APK is an early test build, not a Google Play release. If a new build uses a different signing key, Android may require you to uninstall the old version first. Back up important data before uninstalling. Each release includes a SHA-256 checksum.
+> **Updates:** New permanently signed APKs support Settings → App updates. Earlier preview builds may have incompatible temporary signatures. Do not uninstall or erase app data to upgrade (gallery exports cannot restore editable layers). Each APK release includes a SHA-256 checksum; see [release signing and migration](docs/ANDROID_RELEASES.md).
 
 If no APK is listed yet, the first build may still be running. Check [GitHub Actions](https://github.com/elorm-ye/Cutout-Studio/actions/workflows/ci.yml).
 
