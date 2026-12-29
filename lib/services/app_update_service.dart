@@ -186,7 +186,7 @@ class AppUpdateService {
       if (received != update.size || digest.toString() != update.sha256) {
         throw const FormatException('APK integrity check failed');
       }
-      return partial.rename(file.path);
+      return await partial.rename(file.path);
     } catch (_) {
       if (await partial.exists()) await partial.delete();
       rethrow;
