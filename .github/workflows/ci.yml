@@ -29,7 +29,7 @@ jobs:
     needs: analyze-and-test
     timeout-minutes: 50
     outputs:
-      owner_signed: ${{ steps.signing.outputs.owner_signed }}
+      owner_signed: ${{ steps.verify.outputs.owner_signed }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           if [[ -z "$KEYSTORE_BASE64" && -z "$ANDROID_KEYSTORE_PASSWORD" && -z "$ANDROID_KEY_ALIAS" && -z "$ANDROID_KEY_PASSWORD" ]]; then
-            # Use one ephemeral preview key for the app and its test APK.
+            # Use one ephemeral CI-only key for the app and its test APK.
             # This makes matching the test signature deterministic.
             umask 077
             preview_password="$(openssl rand -hex 24)"
@@ -101,8 +101,11 @@ jobs:
           sleep 90
           flutter build apk --release --build-number="$GITHUB_RUN_NUMBER"
 
-      - name: Prepare downloadable APK and checksum
+      - name: Prepare and verify APK, checksum and signed update metadata
+        id: verify
         env:
+          OWNER_SIGNED: ${{ steps.signing.outputs.owner_signed }}
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
           ANDROID_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_ALIAS || '' }}
           ANDROID_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
@@ -135,6 +138,36 @@ jobs:
           printf '%s\n' "$version" > dist/version.txt
           cd dist
           sha256sum cutout-studio.apk > cutout-studio.apk.sha256
+          owner_signed=false
+          # Verify the actual package identity and version even on CI-only builds.
+          aapt="$(dirname "$apksigner")/aapt"
+          badging="$("$aapt" dump badging cutout-studio.apk)"
+          actual_package="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")"
+          actual_code="$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$badging")"
+          actual_version="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
+          [[ "$actual_package" == "com.cutoutstudio.cutout_studio" && "$actual_code" == "$GITHUB_RUN_NUMBER" && "$actual_version" == "$version" ]]
+          if [[ "$OWNER_SIGNED" == "true" ]]; then
+            certs="$("$apksigner" verify --print-certs cutout-studio.apk)"
+            cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certs")"
+            count="$(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' <<< "$certs")"
+            if [[ "$count" != "1" || ! "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ || "$cert" != "$EXPECTED_CERT" ]]; then
+              echo "::error::Permanent signing certificate does not match the pinned ANDROID_SIGNING_CERT_SHA256 repository variable."
+              exit 1
+            fi
+            python3 - "$version" "$cert" <<'PY'
+          import hashlib, json, os, pathlib, sys
+          apk = pathlib.Path("cutout-studio.apk")
+          version, cert = sys.argv[1:]
+          with apk.open("rb") as stream:
+              digest = hashlib.file_digest(stream, "sha256").hexdigest()
+          pathlib.Path("update.json").write_text(json.dumps({
+              "schema": 1, "version": version, "build": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "size": apk.stat().st_size, "sha256": digest, "certificate": cert,
+          }) + "\n")
+          PY
+            owner_signed=true
+          fi
+          echo "owner_signed=$owner_signed" >> "$GITHUB_OUTPUT"
 
       - name: Verify ONNX Runtime is present in the release APK
         run: python3 tool/check_release_apk.py dist/cutout-studio.apk
@@ -202,6 +235,7 @@ jobs:
             cat "$RUNNER_TEMP/cutout-smoke.log"
             grep -F CUTOUT_INFERENCE_OK "$RUNNER_TEMP/cutout-smoke.log"
             grep -F "INSTRUMENTATION_CODE: -1" "$RUNNER_TEMP/cutout-smoke.log"
+            python3 tool/android_update_smoke.py
 
       - uses: actions/upload-artifact@v4
         with:
@@ -214,7 +248,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/android-release.jks"
 
   publish-android:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build-android.outputs.owner_signed == 'true'
     runs-on: ubuntu-latest
     needs: build-android
     timeout-minutes: 10
@@ -229,39 +263,44 @@ jobs:
           name: cutout-studio-android
           path: dist
 
-      - name: Publish the Android APK to GitHub Releases
+      - name: Publish the verified permanent-signer APK
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          OWNER_SIGNED: ${{ needs.build-android.outputs.owner_signed }}
         shell: bash
         run: |
-          # Publish a new version automatically, but avoid issuing new temporary
-          # keys for every commit to the same version. Manual dispatch can
-          # publish another preview; owner-signed updates publish automatically.
           version="$(cat dist/version.txt)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          latest="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')"
-          if [[ "$OWNER_SIGNED" != "true" && "$latest" == "android-$version-preview."* && "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
-            echo "This version already has a preview; use Run workflow to publish again."
-            exit 0
-          fi
           tag="android-$version-preview.$GITHUB_RUN_NUMBER"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release already exists; leaving its APK unchanged."
-            exit 0
-          fi
           cd dist
           sha256sum --check cutout-studio.apk.sha256
-          if [[ "$OWNER_SIGNED" == "true" ]]; then
-            signing="Signed with the repository owner's Android release key."
+          test -s update.json
+          latest="$(gh release view --json tagName --jq .tagName)"
+          if [[ "$latest" == "$tag" ]]; then exit 0; fi
+          if [[ "$latest" =~ -preview\.([0-9]+)$ ]]; then
+            (( GITHUB_RUN_NUMBER > BASH_REMATCH[1] ))
           else
-            signing="Test APK signed with a temporary preview key. Upgrading over a differently signed install may require uninstalling it first; preserve your data before uninstalling."
+            echo "::error::Latest release tag is not an Android release; inspect before publishing."
+            exit 1
           fi
+          # Once a permanent signed manifest is published, never silently change signer.
+          assets="$(gh release view "$latest" --json assets --jq '.assets[].name')"
+          if grep -Fxq update.json <<< "$assets"; then
+            gh release download "$latest" --pattern update.json --output "$RUNNER_TEMP/previous-update.json"
+            python3 - "$RUNNER_TEMP/previous-update.json" <<'PY'
+          import json, sys
+          previous = json.load(open(sys.argv[1]))
+          current = json.load(open("update.json"))
+          assert current["certificate"] == previous["certificate"], "Signing key changed"
+          assert current["build"] > previous["build"], "Build number did not increase"
+          PY
+          fi
+          gh release view "$tag" >/dev/null 2>&1 && { echo "Release tag already exists; inspect before retrying."; exit 1; }
           printf '%s\n\n%s\n\n%s\n' \
-            "An offline preview of the product-photo and poster editor. Android 10 or newer. Adds independent image overlays without removing their backgrounds; ONNX masking remains available for product photos." \
-            "$signing" \
-            "Download cutout-studio.apk to your Android phone. The accompanying .sha256 file verifies the download. Source commit: $GITHUB_SHA." > notes.md
-          gh release create "$tag" cutout-studio.apk cutout-studio.apk.sha256 \
-            --target "$GITHUB_SHA" --title "Cutout Studio • Android Preview ($GITHUB_RUN_NUMBER)" \
-            --notes-file notes.md --latest
+            "Cutout Studio $version. Settings → App updates supports verified downloads. Automatic checks are optional; image processing remains offline." \
+            "Signed with the permanent owner certificate. Older temporary-signed installs may be incompatible. Do not uninstall or clear data to update: flattened gallery exports cannot restore your editable projects." \
+            "Source commit: $GITHUB_SHA. The APK checksum and signing information are in update.json." > notes.md
+          gh release create "$tag" cutout-studio.apk cutout-studio.apk.sha256 update.json \
+            --target "$GITHUB_SHA" --title "Cutout Studio $version • Android ($GITHUB_RUN_NUMBER)" \
+            --notes-file notes.md --draft
+          gh release edit "$tag" --draft=false --latest
