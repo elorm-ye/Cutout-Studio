@@ -9,9 +9,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp, ShadButton;
 
 import 'app_updates_screen.dart';
+import 'studio_theme.dart';
+export 'studio_theme.dart' show studioTheme;
 import 'services/app_update_service.dart';
 import 'models/product_cutout.dart';
 import 'models/project.dart';
@@ -50,14 +51,68 @@ void main() {
     }
   });
   PaintingBinding.instance.imageCache.maximumSizeBytes = 48000000;
-  runApp(
-    ShadApp(
-      themeMode: ThemeMode.dark,
-      materialThemeBuilder: (_, _) => studioTheme(),
-      debugShowCheckedModeBanner: false,
-      title: kAppName,
-      home: const Home(),
-    ),
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  runApp(const CutoutStudioApp());
+
+}
+
+class CutoutStudioApp extends StatefulWidget {
+  const CutoutStudioApp({super.key});
+
+  @override
+  State<CutoutStudioApp> createState() => _CutoutStudioAppState();
+}
+
+class _CutoutStudioAppState extends State<CutoutStudioApp>
+    with WidgetsBindingObserver {
+  Color? _seed;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshPalette();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshPalette();
+  }
+
+  @override
+  void didChangePlatformBrightness() => _refreshPalette();
+
+  Future<void> _refreshPalette() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      // Widget tests and older/non-Android platforms get the brand fallback.
+      return;
+    }
+    Color? color;
+    try {
+      final argb = await studioThemeChannel.invokeMethod<int>('wallpaperSeed');
+      if (argb != null) color = Color(argb & 0xffffffff);
+    } on PlatformException {
+      // The appearance channel is optional; never block editing.
+    } on MissingPluginException {
+      // Android 11 and earlier fall back to mint as well.
+    }
+    if (mounted && color != _seed) setState(() => _seed = color);
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'Cutout Studio',
+    theme: studioTheme(brightness: Brightness.light, dynamicSeed: _seed),
+    darkTheme: studioTheme(brightness: Brightness.dark, dynamicSeed: _seed),
+    themeMode: ThemeMode.system,
+    home: const Home(),
   );
 }
 
@@ -376,36 +431,60 @@ class _Home extends State<Home> with WidgetsBindingObserver {
         }
       },
       destinations: const [
-        NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+        NavigationDestination(
+          icon: Icon(Icons.home_outlined),
+          selectedIcon: Icon(Icons.home_rounded),
+          label: 'Home',
+        ),
         NavigationDestination(
           icon: Icon(Icons.add_box_outlined),
+          selectedIcon: Icon(Icons.add_box_rounded),
           label: 'Create Poster',
         ),
         NavigationDestination(
           icon: Icon(Icons.folder_outlined),
+          selectedIcon: Icon(Icons.folder_rounded),
           label: 'My Projects',
         ),
-        NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
+        NavigationDestination(
+          icon: Icon(Icons.tune_outlined),
+          selectedIcon: Icon(Icons.tune_rounded),
+          label: 'Settings',
+        ),
       ],
     ),
-    body: ListView(
-      padding: const EdgeInsets.all(20),
+    body: AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: ListView(
+      key: ValueKey(tab),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
       children: [
         if (tab == 3) ...[
-          const Text(
+          Text(
             'Default canvas',
-            style: TextStyle(fontWeight: FontWeight.bold),
+            style: Theme.of(context).textTheme.titleLarge,
           ),
+          const SizedBox(height: 12),
           for (int i = 0; i < kCanvasPresets.length - 1; i++)
-            ListTile(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: ListTile(
+              selected: i == preset,
+              leading: Icon(i == preset
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked),
               title: Text(kCanvasPresets[i].name),
-              trailing: i == preset ? const Icon(Icons.check) : null,
               onTap: () async {
                 await prefs.writeAsString('$i');
-                setState(() => preset = i);
+                if (mounted) setState(() => preset = i);
               },
             ),
-          const Divider(),
+            ),
+          const Divider(height: 32),
           const ListTile(
             leading: Icon(Icons.lock_outline),
             title: Text('Offline processing'),
@@ -429,10 +508,11 @@ class _Home extends State<Home> with WidgetsBindingObserver {
           if (tab == 0) ...[
             ImportCard(onImport: create, home: true),
             const SizedBox(height: 24),
-            const Text('TEMPLATES', style: micro),
+            Text('TEMPLATES', style: micro.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 12),
             SizedBox(
-              height: 168,
+              height: 182,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: order.length,
@@ -440,28 +520,35 @@ class _Home extends State<Home> with WidgetsBindingObserver {
                 itemBuilder: (_, index) {
                   final i = order[index];
                   return SizedBox(
-                    width: 125,
+                    width: 136,
                     child: TemplateTile(i, onTap: () => create(null, i)),
                   );
                 },
               ),
             ),
             const SizedBox(height: 24),
-            const Text('RECENT PROJECTS', style: micro),
+            Text('RECENT PROJECTS', style: micro.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ],
           if (projects.isEmpty)
             const ListTile(
-              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.folder_open_outlined),
               title: Text('No saved posters yet.'),
+              subtitle: Text('Your saved editable posters appear here.'),
             ),
           for (final p in projects.take(tab == 0 ? 4 : projects.length))
-            ListTile(
-              contentPadding: EdgeInsets.zero,
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: ListTile(
+              tileColor: Theme.of(context).colorScheme.surfaceContainer,
               leading: SizedBox.square(
-                dimension: 48,
-                child: ColoredBox(
-                  color: p.backgroundColor,
-                  child: FittedBox(child: art(p, thumbnail: true)),
+                dimension: 56,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: ColoredBox(
+                    color: p.backgroundColor,
+                    child: FittedBox(child: art(p, thumbnail: true)),
+                  ),
                 ),
               ),
               title: Text(p.name),
@@ -494,8 +581,10 @@ class _Home extends State<Home> with WidgetsBindingObserver {
                 },
               ),
             ),
+            ),
         ],
       ],
+      ),
     ),
   );
 }

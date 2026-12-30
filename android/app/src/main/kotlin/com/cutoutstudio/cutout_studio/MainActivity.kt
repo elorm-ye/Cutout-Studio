@@ -3,6 +3,7 @@ package com.cutoutstudio.cutout_studio
 import ai.onnxruntime.*
 import android.content.ContentValues
 import android.graphics.*
+import android.os.Build
 import android.provider.MediaStore.Images.Media
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
@@ -23,6 +24,18 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         updateChannel = UpdateChannel(this, engine.dartExecutor.binaryMessenger)
+        // UI-only native palette. Android 12+ supplies wallpaper-derived
+        // system accents; no project files, permissions or network required.
+        MethodChannel(engine.dartExecutor.binaryMessenger, "cutout_studio/appearance")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "wallpaperSeed") {
+                    result.notImplemented()
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    result.success(getColor(android.R.color.system_accent1_500))
+                } else {
+                    result.success(null)
+                }
+            }
         MethodChannel(engine.dartExecutor.binaryMessenger, "studio").setMethodCallHandler { call, result ->
             worker.execute {
                 try {
@@ -50,6 +63,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        MethodChannel(engine.dartExecutor.binaryMessenger, "cutout_studio/appearance")
+            .setMethodCallHandler(null)
         updateChannel?.close()
         updateChannel = null
         super.cleanUpFlutterEngine(engine)

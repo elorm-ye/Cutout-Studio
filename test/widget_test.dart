@@ -51,6 +51,10 @@ void main() {
         );
         await t.pumpWidget(MaterialApp(home: Editor(p)));
         await t.pumpAndSettle();
+        // Precision dragging without guides must retain the existing exact
+        // finger tracking behavior at every zoom and layer rotation.
+        await t.tap(find.byTooltip('Disable alignment snapping'));
+        await t.pumpAndSettle();
         if (zoomed) {
           await t.tap(find.byTooltip('Zoom in'));
           await t.pumpAndSettle();
@@ -430,9 +434,11 @@ void main() {
       }
 
       await tap(find.text('Text'));
-      await tap(find.text('Add text'));
-      await t.enterText(find.byType(TextFormField), 'Gold');
-      await tap(find.text('Apply'));
+      expect(find.byType(AlertDialog), findsNothing);
+      final inline = find.byKey(const ValueKey('inline-poster-text'));
+      expect(inline, findsOneWidget);
+      await t.enterText(inline, 'Gold');
+      await tap(find.text('Done'));
       expect(find.text('Gold'), findsOneWidget);
       await tap(find.byTooltip('Duplicate'));
       expect(find.text('Gold'), findsNWidgets(2));

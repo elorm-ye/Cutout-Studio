@@ -138,22 +138,51 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
     final result = _result;
     final update = result?.available;
     final compatible = result?.compatible ?? false;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('App updates')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          if (_installed != null) Text('Installed: v${_installed!.version} (build ${_installed!.build})'),
+          Material(
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(28),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.verified_user_outlined,
+                    size: 36, color: scheme.onPrimaryContainer),
+                  const SizedBox(height: 12),
+                  Text('Keep your studio up to date',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                    )),
+                  const SizedBox(height: 8),
+                  if (_installed != null)
+                    Text('Installed: v${_installed!.version} (build ${_installed!.build})',
+                      style: TextStyle(color: scheme.onPrimaryContainer)),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
           SwitchListTile(
-            contentPadding: EdgeInsets.zero,
+            tileColor: scheme.surfaceContainerHigh,
+            secondary: const Icon(Icons.update_rounded),
             title: const Text('Automatically check for updates'),
             subtitle: const Text('Optional once-daily check on app open. No photos or project data are uploaded.'),
             value: _automatic ?? false,
             onChanged: _automatic == null ? null : _setAutomatic,
           ),
           const SizedBox(height: 16),
-          if (_checking) const Center(child: CircularProgressIndicator())
-          else ...[
+          if (_checking) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 10),
+            const Text('Checking verified releases…'),
+          ] else ...[
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             if (result != null && result.release == null)
               const Text('No verified in-app update has been published yet.'),
@@ -174,15 +203,20 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
                 OutlinedButton(onPressed: () => _client?.close(force: true), child: const Text('Cancel download')),
               ],
               if (compatible && !_downloading)
-                FilledButton(
+                FilledButton.icon(
                   onPressed: _installing ? null : (_verifiedFile == null ? () => _download(update) : () => _install(update)),
-                  child: Text(_verifiedFile == null ? 'Download update' : 'Install update'),
+                  icon: Icon(_verifiedFile == null ? Icons.download_rounded : Icons.install_mobile_rounded),
+                  label: Text(_verifiedFile == null ? 'Download update' : 'Install update'),
                 ),
               if (compatible)
                 const Text('Android will ask you before installing. Your saved editable projects and local assets stay on your device.'),
             ],
             const SizedBox(height: 16),
-            OutlinedButton(onPressed: _downloading || _installing ? null : _check, child: const Text('Check again')),
+            OutlinedButton.icon(
+              onPressed: _downloading || _installing ? null : _check,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Check again'),
+            ),
           ],
         ],
       ),

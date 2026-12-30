@@ -308,12 +308,19 @@ extension _Tools on _Editor {
 
   void template(int i) {
     applyTemplate(p, i);
-    selected = null;
+    clearSelection();
     panel = 1;
   }
 
   Future<void> tool(String name) async {
+    if (textEditing) endText();
     final l = layer;
+    final grouped = activeLayers.length > 1;
+    if (name == 'Text' && l?.type != LayerType.text) {
+      beginText();
+      return;
+    }
+    if (grouped && ['Transform', 'Refine', 'Adjust'].contains(name)) return;
     if (name == 'Photos' || name == 'Overlay') {
       if (working) return;
       await run(() async {
@@ -323,6 +330,7 @@ extension _Tools on _Editor {
           change(() {
             if (overlay) {
               addOverlayLayers(p, items);
+              clearSelection();
               selected = items.last.id;
               panel = 1;
             } else {
@@ -405,30 +413,13 @@ extension _Tools on _Editor {
             ],
           );
           final text = l?.type == LayerType.text ? l : null;
-          Future<void> write([PosterLayer? target]) async {
-            final s = await prompt(c, 'Poster text', target?.text ?? '');
-            if (s == null || !c.mounted) return;
-            edit(() {
-              if (target != null) {
-                target.text = s;
-              } else {
-                final item = PosterLayer(
-                  id: id(),
-                  type: LayerType.text,
-                  text: s,
-                  position: Offset(p.canvasWidth / 2, p.canvasHeight / 2),
-                  fontSize: p.canvasWidth * .055,
-                  textColor:
-                      p.backgroundColor.a > 0 &&
-                          p.backgroundColor.computeLuminance() < .3
-                      ? Colors.white
-                      : Colors.black,
-                );
-                p.layers.add(item);
-                selected = item.id;
-              }
-            });
+          void write([PosterLayer? target]) {
             close();
+            // Wait until the sheet route is dismissed before requesting the
+            // real canvas text field's keyboard focus.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) beginText(target);
+            });
           }
 
           return SingleChildScrollView(
@@ -481,7 +472,7 @@ extension _Tools on _Editor {
                 if (name == 'Layers')
                   for (final item in p.layers.reversed)
                     ListTile(
-                      selected: item == l,
+                      selected: selectionIds.contains(item.id),
                       leading: item.cutout == null
                           ? const Icon(Icons.title)
                           : Image.file(
@@ -497,8 +488,8 @@ extension _Tools on _Editor {
                         overflow: TextOverflow.ellipsis,
                       ),
                       onTap: () {
-                        edit(() => selected = item.id);
-                        close();
+                        choose(item);
+                        if (multiSelect) { refresh(() {}); } else { close(); }
                       },
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -510,11 +501,18 @@ extension _Tools on _Editor {
                                   ? Icons.arrow_upward
                                   : Icons.arrow_downward,
                               () {
-                                final i = p.layers.indexOf(item) + d;
-                                if (i >= 0 && i < p.layers.length) {
+                                final ids = idsFor(item);
+                                final moving = p.layers.where((l) => ids.contains(l.id)).toList();
+                                final positions = moving.map(p.layers.indexOf);
+                                final edge = d == 1 ? positions.reduce(max) : positions.reduce(min);
+                                if (edge + d >= 0 && edge + d < p.layers.length) {
+                                  final neighbor = p.layers[edge + d];
+                                  final neighborIds = idsFor(neighbor);
                                   edit(() {
-                                    p.layers.remove(item);
-                                    p.layers.insert(i, item);
+                                    p.layers.removeWhere((l) => ids.contains(l.id));
+                                    final neighbors = p.layers.where((l) => neighborIds.contains(l.id)).map(p.layers.indexOf);
+                                    final index = d == 1 ? neighbors.reduce(max)+1 : neighbors.reduce(min);
+                                    p.layers.insertAll(index, moving);
                                   });
                                 }
                               },
@@ -579,6 +577,7 @@ extension _Tools on _Editor {
                   if (text != null) ...[
                     ListTile(
                       title: Text(text.text),
+                      subtitle: const Text('Edit directly on canvas'),
                       trailing: const Icon(Icons.edit),
                       onTap: () => write(text),
                     ),
@@ -672,19 +671,25 @@ extension _Tools on _Editor {
                           }
                         }
                         edit(() {
+                          final sx = w / p.canvasWidth, sy = h / p.canvasHeight;
+                          final uniform = min(sx, sy);
+                          final centers = {
+                            for (final groupId in p.layers.map((l) => l.groupId).whereType<String>().toSet())
+                              groupId: selectionBounds(p, p.layers.where((l) => l.groupId == groupId)).center,
+                          };
                           for (final item in p.layers) {
-                            item.position = item.position.scale(
-                              w / p.canvasWidth,
-                              h / p.canvasHeight,
-                            );
-                            if (item.type == LayerType.overlay) {
-                              item.scale *= min(
-                                w / p.canvasWidth,
-                                h / p.canvasHeight,
-                              );
+                            final center = centers[item.groupId];
+                            if (center != null) {
+                              // Resize a group as a single object, preserving
+                              // the member-to-member geometry across aspect ratios.
+                              item.position = center.scale(sx, sy) + (item.position - center) * uniform;
+                              item.scale *= uniform;
+                            } else {
+                              item.position = item.position.scale(sx, sy);
+                              if (item.type == LayerType.overlay) item.scale *= uniform;
                             }
-                            item.fontSize *= w / p.canvasWidth;
-                            item.letterSpacing *= w / p.canvasWidth;
+                            item.fontSize *= sx;
+                            item.letterSpacing *= sx;
                           }
                           p.canvasWidth = w;
                           p.canvasHeight = h;
