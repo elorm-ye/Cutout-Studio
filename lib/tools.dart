@@ -292,6 +292,119 @@ void applyTemplate(Project p, int i) {
   arrange(p, [0, 1, 0, 1, 2, 0, 2, 1][i]);
 }
 
+/// Six-digit HEX values and HSV controls share one local colour state.
+/// Only a committed selection changes the poster, so Cancel is non-destructive.
+String posterColorHex(Color color) =>
+    '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+Color? parsePosterColor(String value) {
+  final hex = value.trim().replaceFirst(RegExp(r'^#'), '');
+  if (!RegExp(r'^[0-9A-Fa-f]{6}$').hasMatch(hex)) return null;
+  return Color(0xFF000000 | int.parse(hex, radix: 16));
+}
+
+class PosterColorDialog extends StatefulWidget {
+  final Color initial;
+  const PosterColorDialog(this.initial, {super.key});
+
+  @override
+  State<PosterColorDialog> createState() => _PosterColorDialogState();
+}
+
+class _PosterColorDialogState extends State<PosterColorDialog> {
+  late HSVColor hsv = HSVColor.fromColor(widget.initial.withValues(alpha: 1));
+  late final TextEditingController hex =
+      TextEditingController(text: posterColorHex(hsv.toColor()));
+  bool valid = true;
+
+  @override
+  void dispose() {
+    hex.dispose();
+    super.dispose();
+  }
+
+  void update(HSVColor color) {
+    setState(() {
+      hsv = color;
+      hex.text = posterColorHex(color.toColor());
+      valid = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Custom colour'),
+      scrollable: true,
+      content: SizedBox(
+        width: 330,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: 64,
+              decoration: BoxDecoration(
+                color: hsv.toColor(),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text('Hue'),
+            Slider(
+              key: const ValueKey('colour-hue'),
+              value: hsv.hue,
+              min: 0, max: 360,
+              activeColor: HSVColor.fromAHSV(1, hsv.hue, 1, 1).toColor(),
+              onChanged: (v) => update(hsv.withHue(v)),
+            ),
+            const Text('Saturation'),
+            Slider(
+              key: const ValueKey('colour-saturation'),
+              value: hsv.saturation,
+              onChanged: (v) => update(hsv.withSaturation(v)),
+            ),
+            const Text('Brightness'),
+            Slider(
+              key: const ValueKey('colour-brightness'),
+              value: hsv.value,
+              onChanged: (v) => update(hsv.withValue(v)),
+            ),
+            TextField(
+              key: const ValueKey('colour-hex'),
+              controller: hex,
+              textCapitalization: TextCapitalization.characters,
+              autocorrect: false,
+              keyboardType: TextInputType.visiblePassword,
+              decoration: InputDecoration(
+                labelText: 'HEX',
+                hintText: '#1A73E8',
+                errorText: valid ? null : 'Enter six hexadecimal digits',
+              ),
+              onChanged: (value) {
+                final color = parsePosterColor(value);
+                setState(() {
+                  valid = color != null;
+                  if (color != null) hsv = HSVColor.fromColor(color);
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: valid ? () => Navigator.pop(context, hsv.toColor()) : null,
+          child: const Text('Apply colour'),
+        ),
+      ],
+    );
+  }
+}
+
 extension _Tools on _Editor {
   void adjust(PosterLayer l, List<double> values) {
     if (values.every((x) => x == 0)) return;
@@ -352,10 +465,14 @@ extension _Tools on _Editor {
       return;
     }
     final snapshot = p.toJsonString();
+    String? sampleTarget;
     await showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
+      isScrollControlled: name == 'Background' || name == 'Text',
+      constraints: (name == 'Background' || name == 'Text')
+          ? BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .75) : null,
       builder: (c) => StatefulBuilder(
         builder: (c, refresh) {
           void edit(VoidCallback fn) {
@@ -384,34 +501,64 @@ extension _Tools on _Editor {
               Text(v.toStringAsFixed(2)),
             ],
           );
-          Widget colors(Color value, ValueChanged<Color> fn) => Wrap(
-            spacing: 6,
-            children: [
-              for (final color in [
-                ...kPaletteColors,
-                if (name == 'Background')
-                  PaletteColor('Transparent', Colors.transparent),
-              ])
-                IconButton(
-                  tooltip: color.name,
-                  style: IconButton.styleFrom(
-                    backgroundColor: color.color,
-                    side: const BorderSide(color: Colors.grey),
+          Widget colors(Color value, ValueChanged<Color> fn) {
+            final scheme = Theme.of(c).colorScheme;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.palette_outlined),
+                    label: const Text('Custom colour'),
+                    onPressed: () async {
+                      final color = await showDialog<Color>(
+                        context: c, builder: (_) => PosterColorDialog(value),
+                      );
+                      if (color != null && mounted && c.mounted) edit(() => fn(color));
+                    },
                   ),
-                  onPressed: () => edit(() => fn(color.color)),
-                  icon: Icon(
-                    color.color == Colors.transparent
-                        ? Icons.grid_on
-                        : Icons.check,
-                    color:
-                        color.color == value ||
-                            color.color == Colors.transparent
-                        ? Colors.blue
-                        : Colors.transparent,
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.colorize),
+                    label: const Text('Eyedropper'),
+                    onPressed: () {
+                      sampleTarget = name == 'Background' ? '' : l?.id;
+                      close();
+                    },
                   ),
+                ]),
+                const SizedBox(height: 12),
+                Text(value.a == 0 ? 'Transparent' : 'Selected: ${posterColorHex(value)}',
+                    style: TextStyle(color: scheme.onSurfaceVariant)),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 4, runSpacing: 4,
+                  children: [
+                    if (name == 'Background')
+                      IconButton(
+                        tooltip: 'Transparent',
+                        style: IconButton.styleFrom(side: BorderSide(color: scheme.outline)),
+                        onPressed: () => edit(() => fn(Colors.transparent)),
+                        icon: Icon(Icons.grid_on, color: value.a == 0 ? scheme.primary : scheme.onSurfaceVariant),
+                      ),
+                    for (final swatch in kPaletteColors)
+                      IconButton(
+                        tooltip: swatch.name,
+                        style: IconButton.styleFrom(
+                          backgroundColor: swatch.color,
+                          side: BorderSide(color: scheme.outlineVariant),
+                          minimumSize: const Size(42,42),
+                        ),
+                        onPressed: () => edit(() => fn(swatch.color)),
+                        icon: Icon(Icons.check,
+                          color: swatch.color.toARGB32() == value.toARGB32()
+                              ? (swatch.color.computeLuminance() > .45 ? Colors.black : Colors.white)
+                              : Colors.transparent),
+                      ),
+                  ],
                 ),
-            ],
-          );
+              ],
+            );
+          }
           final text = l?.type == LayerType.text ? l : null;
           void write([PosterLayer? target]) {
             close();
@@ -541,7 +688,6 @@ extension _Tools on _Editor {
                   }),
                 ],
                 if (name == 'Background') ...[
-                  colors(p.backgroundColor, (v) => p.backgroundColor = v),
                   Wrap(
                     children: [
                       for (int i = 0; i < 4; i++)
@@ -552,6 +698,8 @@ extension _Tools on _Editor {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  colors(p.backgroundColor, (v) => p.backgroundColor = v),
                 ],
                 if (name == 'Transform' && l != null) ...[
                   slider(
@@ -711,6 +859,9 @@ extension _Tools on _Editor {
         },
       ),
     );
-    if (mounted) rebuild(() => record(snapshot));
+    if (mounted) {
+      rebuild(() => record(snapshot));
+      if (sampleTarget != null) startColorPick(sampleTarget!);
+    }
   }
 }

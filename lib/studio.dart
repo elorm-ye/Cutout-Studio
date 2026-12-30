@@ -490,7 +490,7 @@ extension _StudioPanels on _Editor {
   }
 
   Widget frame(Widget canvas, bool wide) {
-    if (preview || textEditing) return canvas;
+    if (preview || textEditing || pickingColor) return canvas;
     if (wide) {
       return Row(
         children: [
