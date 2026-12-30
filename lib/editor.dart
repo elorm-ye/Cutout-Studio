@@ -607,7 +607,7 @@ class _Editor extends State<Editor> {
     });
   }
 
-  void startHandle(DragStartDetails d) {
+  void startHandle(DragDownDetails d) {
     final l = layer;
     final canvas = capture.currentContext?.findRenderObject() as RenderBox?;
     if (l == null || canvas == null) return;
@@ -1002,11 +1002,11 @@ class _Editor extends State<Editor> {
                                               ),
                                               if (editing && !textEditing) ...[
                                                 if (guideX != null)
-                                                  Positioned(left: guideX! - .75 / max(fit,.001), top: 0, bottom: 0,
+                                                  Positioned(key: const ValueKey('alignment-guide-x'), left: guideX! - .75 / max(fit,.001), top: 0, bottom: 0,
                                                     child: IgnorePointer(child: ColoredBox(color: scheme.primary,
                                                       child: SizedBox(width: 1.5 / max(fit,.001))))),
                                                 if (guideY != null)
-                                                  Positioned(top: guideY! - .75 / max(fit,.001), left: 0, right: 0,
+                                                  Positioned(key: const ValueKey('alignment-guide-y'), top: guideY! - .75 / max(fit,.001), left: 0, right: 0,
                                                     child: IgnorePointer(child: ColoredBox(color: scheme.primary,
                                                       child: SizedBox(height: 1.5 / max(fit,.001))))),
                                                 if (group)
@@ -1021,7 +1021,7 @@ class _Editor extends State<Editor> {
                                                       child: GestureDetector(
                                                         key: ValueKey('text-resize-$i'),
                                                         behavior: HitTestBehavior.opaque,
-                                                        onPanStart: startHandle, onPanUpdate: resizeText,
+                                                        onPanDown: startHandle, onPanUpdate: resizeText,
                                                         onPanEnd: (_) => endHandle(), onPanCancel: endHandle,
                                                         child: SizedBox(
                                                           width: 26 / max(fit,.001), height: 26 / max(fit,.001),

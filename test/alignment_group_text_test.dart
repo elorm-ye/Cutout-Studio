@@ -102,6 +102,20 @@ void main() {
     final images = find.byWidgetPredicate((w) => w is Image && w.width == 120);
     expect(images, findsNWidgets(2));
     Future<void> tap(Finder f) async { await t.tap(f); await t.pumpAndSettle(); }
+    // Default smart guides actually magnetize a layer to its peer on canvas.
+    final initialFirst = t.getCenter(images.at(0));
+    final peer = t.getCenter(images.at(1));
+    final aligning = await t.startGesture(initialFirst);
+    await aligning.moveBy(const Offset(10,0));
+    await t.pump();
+    await aligning.moveBy(const Offset(35,4));
+    await t.pump();
+    expect(find.byKey(const ValueKey('alignment-guide-y')), findsOneWidget);
+    await aligning.up();
+    await t.pumpAndSettle();
+    expect(t.getCenter(images.at(0)).dx, greaterThan(initialFirst.dx + 20));
+    expect(t.getCenter(images.at(0)).dy, closeTo(peer.dy, .5));
+    await tap(find.byTooltip('Clear selection'));
     await tap(find.byTooltip('Select multiple'));
     await tap(images.at(0));
     await tap(images.at(1));

@@ -51,6 +51,10 @@ void main() {
         );
         await t.pumpWidget(MaterialApp(home: Editor(p)));
         await t.pumpAndSettle();
+        // Precision dragging without guides must retain the existing exact
+        // finger tracking behavior at every zoom and layer rotation.
+        await t.tap(find.byTooltip('Disable alignment snapping'));
+        await t.pumpAndSettle();
         if (zoomed) {
           await t.tap(find.byTooltip('Zoom in'));
           await t.pumpAndSettle();
