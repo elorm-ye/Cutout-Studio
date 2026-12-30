@@ -314,6 +314,37 @@ Widget art(
   );
 }
 
+/// Same export repaint boundary, with a tiny exact-pixel readback for the
+/// eyedropper. The crop excludes editor chrome and does not allocate a
+/// full-size poster screenshot, even for a 12-megapixel project.
+class PosterCapture extends RepaintBoundary {
+  const PosterCapture({super.key, required super.child});
+
+  @override
+  RenderPosterCapture createRenderObject(BuildContext context) =>
+      RenderPosterCapture();
+}
+
+class RenderPosterCapture extends RenderRepaintBoundary {
+  Future<Color?> sampleColor(Offset point) async {
+    if (!(Offset.zero & size).contains(point)) return null;
+    final offsetLayer = layer;
+    if (offsetLayer is! OffsetLayer) return null;
+    final pixel = await offsetLayer.toImage(
+      Rect.fromLTWH(point.dx.floorToDouble(), point.dy.floorToDouble(), 1, 1),
+      pixelRatio: 1,
+    );
+    try {
+      final bytes = await pixel.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+      if (bytes == null || bytes.lengthInBytes < 4 || bytes.getUint8(3) == 0) return null;
+      // Colour tools apply opaque paint; transparency remains the separate swatch.
+      return Color.fromARGB(255, bytes.getUint8(0), bytes.getUint8(1), bytes.getUint8(2));
+    } finally {
+      pixel.dispose();
+    }
+  }
+}
+
 class Editor extends StatefulWidget {
   final Project initial;
   const Editor(this.initial, {super.key});
@@ -364,6 +395,80 @@ class _Editor extends State<Editor> {
   final textFocus = FocusNode();
   String? editingTextId, beforeTextEdit;
   bool get textEditing => editingTextId != null;
+  // Empty ID denotes the background; otherwise use the selected text ID.
+  String? colorPickTarget;
+  bool get pickingColor => colorPickTarget != null;
+  bool colorSampling = false;
+  int colorPickGeneration = 0;
+
+  void startColorPick(String target) {
+    setState(() {
+      colorPickGeneration++;
+      colorPickTarget = target;
+      colorSampling = false;
+      preview = false;
+      pan = false;
+      panel = 1;
+    });
+  }
+
+  void cancelColorPick() {
+    setState(() {
+      colorPickGeneration++;
+      colorPickTarget = null;
+      colorSampling = false;
+    });
+  }
+
+  Future<void> pickColorAt(Offset globalPosition) async {
+    final target = colorPickTarget;
+    if (target == null || colorSampling) return;
+    final generation = colorPickGeneration;
+    setState(() => colorSampling = true);
+    try {
+      // Ensure the exact rendered image is decoded instead of picking its
+      // temporary empty or error placeholder. Existing images are cached.
+      for (final item in p.layers) {
+        if (!mounted || generation != colorPickGeneration) return;
+        if (item.cutout == null) continue;
+        Object? failure;
+        await precacheImage(FileImage(item.cutout!.cutoutImage), context,
+            onError: (e, _) => failure = e);
+        if (failure != null) throw StateError('Image not ready');
+      }
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || generation != colorPickGeneration) return;
+      final boundary = capture.currentContext?.findRenderObject() as RenderPosterCapture?;
+      // Map through the boundary itself, accounting for the viewer's
+      // aspect-fit, zoom, pan and system/keyboard insets.
+      final color = boundary == null ? null :
+          await boundary.sampleColor(boundary.globalToLocal(globalPosition));
+      if (!mounted || generation != colorPickGeneration) return;
+      if (color == null) {
+        message(context, 'Tap a visible colour, not a transparent area.');
+        return;
+      }
+      final text = target.isEmpty ? null : p.layers.where((l) => l.id == target && l.type == LayerType.text).firstOrNull;
+      if (target.isNotEmpty && text == null) {
+        cancelColorPick();
+        return;
+      }
+      change(() {
+        if (text == null) {
+          p.backgroundColor = color;
+        } else {
+          text.textColor = color;
+        }
+        colorPickTarget = null;
+        colorPickGeneration++;
+        colorSampling = false;
+      });
+    } catch (_) {
+      if (mounted && generation == colorPickGeneration) message(context, 'Could not sample this colour. Try again.');
+    } finally {
+      if (mounted && generation == colorPickGeneration) setState(() => colorSampling = false);
+    }
+  }
   double? guideX, guideY;
   Offset dragTranslation = Offset.zero, dragCenter = Offset.zero;
   final dragStart = <String, (Offset, double, double)>{};
@@ -655,6 +760,7 @@ class _Editor extends State<Editor> {
   }
 
   Future<void> leave() async {
+    if (pickingColor) { cancelColorPick(); return; }
     if (textEditing) { endText(); return; }
     final nav = Navigator.of(context);
     if (preview) {
@@ -754,7 +860,7 @@ class _Editor extends State<Editor> {
         : ratio == 9 / 16
         ? '9:16 Story'
         : 'Custom';
-    final editing = !preview && !pan;
+    final editing = !preview && !pan && !pickingColor;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (did, _) {
@@ -766,7 +872,7 @@ class _Editor extends State<Editor> {
           appBar: AppBar(
             leading: action('Back', Icons.arrow_back, leave),
             leadingWidth: 40,
-            title: wide
+            title: pickingColor ? const Text('Pick colour') : wide
                 ? Row(
                     children: [
                       const SizedBox(width: 205, child: StudioBrand()),
@@ -787,6 +893,7 @@ class _Editor extends State<Editor> {
                 : null,
             titleSpacing: 0,
             actions: [
+              if (!pickingColor) ...[
               if (!preview && !textEditing) ...[
                 action(
                   'Undo',
@@ -845,6 +952,7 @@ class _Editor extends State<Editor> {
                     PopupMenuItem(value: t, child: Text(t)),
                 ],
               ),
+              ],
             ],
           ),
           body: SafeArea(
@@ -852,7 +960,7 @@ class _Editor extends State<Editor> {
               Column(
                 children: [
                   if (working) const LinearProgressIndicator(),
-                  if (!preview && !textEditing)
+                  if (!preview && !textEditing && !pickingColor)
                     Row(
                       children: [
                         const SizedBox(width: 10),
@@ -987,7 +1095,7 @@ class _Editor extends State<Editor> {
                                                     painter: Paper(0),
                                                   ),
                                                 ),
-                                              RepaintBoundary(
+                                              PosterCapture(
                                                 key: capture,
                                                 child: IgnorePointer(
                                                   ignoring: !editing,
@@ -1009,6 +1117,15 @@ class _Editor extends State<Editor> {
                                                   ),
                                                 ),
                                               ),
+                                              if (pickingColor)
+                                                Positioned.fill(
+                                                  child: GestureDetector(
+                                                    key: const ValueKey('poster-eyedropper-target'),
+                                                    behavior: HitTestBehavior.opaque,
+                                                    onTapUp: colorSampling ? null : (d) => pickColorAt(d.globalPosition),
+                                                    child: const SizedBox.expand(),
+                                                  ),
+                                                ),
                                               if (editing && !textEditing) ...[
                                                 if (guideX != null)
                                                   Positioned(key: const ValueKey('alignment-guide-x'), left: guideX! - .75 / max(fit,.001), top: 0, bottom: 0,
@@ -1058,7 +1175,17 @@ class _Editor extends State<Editor> {
                       ),
                     ),
                   ),
-                  if (textEditing)
+                  if (pickingColor)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Row(children: [
+                        Icon(Icons.colorize, color: scheme.primary),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(colorSampling ? 'Sampling colour…' : 'Tap a colour on the poster')),
+                        TextButton(onPressed: cancelColorPick, child: const Text('Cancel')),
+                      ]),
+                    )
+                  else if (textEditing)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                       child: Row(children: [
