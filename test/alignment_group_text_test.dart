@@ -62,7 +62,12 @@ void main() {
     final handle = find.byKey(const ValueKey('text-resize-3'));
     expect(handle, findsOneWidget);
     final oldHandle = t.getCenter(handle);
-    await t.drag(handle, const Offset(25, 12));
+    final resize = await t.startGesture(oldHandle);
+    await resize.moveBy(const Offset(13, 6));
+    await t.pump();
+    await resize.moveBy(const Offset(12, 6));
+    await t.pump();
+    await resize.up();
     await t.pumpAndSettle();
     expect((t.getCenter(artText)-center).distance, lessThan(1));
     expect((t.getCenter(handle)-center).distance, greaterThan((oldHandle-center).distance));

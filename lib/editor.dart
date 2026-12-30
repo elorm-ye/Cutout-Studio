@@ -368,6 +368,7 @@ class _Editor extends State<Editor> {
   Offset dragTranslation = Offset.zero, dragCenter = Offset.zero;
   final dragStart = <String, (Offset, double, double)>{};
   double? handleStartDistance, handleStartScale;
+  int? handlePointer;
   final zoom = TransformationController();
   final capture = GlobalKey();
   bool pan = false, preview = false, dirty = true, working = false;
@@ -607,24 +608,32 @@ class _Editor extends State<Editor> {
     });
   }
 
-  void startHandle(DragDownDetails d) {
+  // A corner grip is a dedicated direct-manipulation surface. Tracking its
+  // pointer rather than a pan recognizer avoids touch-slop loss and competition
+  // with the artboard's scale recognizer.
+  void startHandle(PointerDownEvent d) {
+    if (handlePointer != null) return;
     final l = layer;
     final canvas = capture.currentContext?.findRenderObject() as RenderBox?;
     if (l == null || canvas == null) return;
+    handlePointer = d.pointer;
     before = p.toJsonString();
-    handleStartDistance = (canvas.globalToLocal(d.globalPosition) - l.position).distance;
+    handleStartDistance = (canvas.globalToLocal(d.position) - l.position).distance;
     handleStartScale = l.scale;
   }
 
-  void resizeText(DragUpdateDetails d) {
+  void resizeText(PointerMoveEvent d) {
+    if (handlePointer != d.pointer) return;
     final l = layer;
     final canvas = capture.currentContext?.findRenderObject() as RenderBox?;
     if (l == null || canvas == null || handleStartDistance == null || handleStartDistance! < .001) return;
-    final distance = (canvas.globalToLocal(d.globalPosition) - l.position).distance;
+    final distance = (canvas.globalToLocal(d.position) - l.position).distance;
     setState(() => l.scale = (handleStartScale! * distance / handleStartDistance!).clamp(.001, 100));
   }
 
-  void endHandle() {
+  void endHandle(PointerEvent d) {
+    if (handlePointer != d.pointer) return;
+    handlePointer = null;
     handleStartDistance = handleStartScale = null;
     finish();
   }
@@ -1018,11 +1027,11 @@ class _Editor extends State<Editor> {
                                                     Positioned(
                                                       left: point.dx - 13 / max(fit,.001),
                                                       top: point.dy - 13 / max(fit,.001),
-                                                      child: GestureDetector(
+                                                      child: Listener(
                                                         key: ValueKey('text-resize-$i'),
                                                         behavior: HitTestBehavior.opaque,
-                                                        onPanDown: startHandle, onPanUpdate: resizeText,
-                                                        onPanEnd: (_) => endHandle(), onPanCancel: endHandle,
+                                                        onPointerDown: startHandle, onPointerMove: resizeText,
+                                                        onPointerUp: endHandle, onPointerCancel: endHandle,
                                                         child: SizedBox(
                                                           width: 26 / max(fit,.001), height: 26 / max(fit,.001),
                                                           child: Center(child: Container(
