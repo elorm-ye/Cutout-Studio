@@ -3,7 +3,7 @@ part of 'main.dart';
 void arrange(Project p, int mode) {
   p.layout = mode;
   final products = p.layers
-      .where((l) => l.type == LayerType.product && l.cutout != null)
+      .where((l) => l.type == LayerType.product && l.cutout != null && l.groupId == null)
       .toList();
   if (products.isEmpty) return;
   final w = p.canvasWidth.toDouble(), h = p.canvasHeight.toDouble();
@@ -127,11 +127,93 @@ class Paper extends CustomPainter {
   bool shouldRepaint(Paper old) => old.texture != texture;
 }
 
+/// Artboard geometry shared by guides, group transforms and canvas handles.
+double textLayerWidth(Project p, PosterLayer l) =>
+    p.canvasWidth * (p.style == 7 ? switch (l.id) {
+      'caption0' || 'caption4' || 'caption5' => .48,
+      'caption1' => .19,
+      'caption6' => .26,
+      _ => .88,
+    } : .88);
+
+TextStyle layerTextStyle(PosterLayer l) => TextStyle(
+  fontFamily: l.fontFamily, fontSize: l.fontSize, color: l.textColor,
+  fontWeight: l.fontWeight, letterSpacing: l.letterSpacing, height: 1.15,
+);
+
+Size layerSize(Project p, PosterLayer l) {
+  if (l.cutout != null) return l.cutout!.cutoutSize;
+  final width = textLayerWidth(p, l);
+  final painter = TextPainter(
+    text: TextSpan(text: l.text.isEmpty ? ' ' : l.text, style: layerTextStyle(l)),
+    textAlign: l.textAlign, textDirection: TextDirection.ltr,
+    textScaler: TextScaler.noScaling,
+  )..layout(minWidth: width, maxWidth: width);
+  final result = painter.size;
+  painter.dispose();
+  return result;
+}
+
+Offset rotateOffset(Offset o, double a) =>
+    Offset(o.dx * cos(a) - o.dy * sin(a), o.dx * sin(a) + o.dy * cos(a));
+
+List<Offset> layerCorners(Project p, PosterLayer l) {
+  final size = layerSize(p, l);
+  return [
+    for (final x in [-.5, .5])
+      for (final y in [-.5, .5])
+        l.position + rotateOffset(Offset(size.width * x, size.height * y) * l.scale, l.rotation),
+  ];
+}
+
+Rect selectionBounds(Project p, Iterable<PosterLayer> layers) {
+  final points = layers.expand((l) => layerCorners(p, l)).toList();
+  if (points.isEmpty) return Rect.zero;
+  return Rect.fromLTRB(
+    points.map((o) => o.dx).reduce(min), points.map((o) => o.dy).reduce(min),
+    points.map((o) => o.dx).reduce(max), points.map((o) => o.dy).reduce(max),
+  );
+}
+
+/// Snap matching edges and centers to peers or the artboard. Distances are
+/// measured in artboard pixels; the caller converts the screen tolerance.
+({Offset delta, double? x, double? y}) alignmentSnap(
+  Rect moving, Iterable<Rect> peers, Size canvas, double tolerance,
+) {
+  final xs = <double>[0, canvas.width / 2, canvas.width];
+  final ys = <double>[0, canvas.height / 2, canvas.height];
+  for (final r in peers) {
+    xs.addAll([r.left, r.center.dx, r.right]);
+    ys.addAll([r.top, r.center.dy, r.bottom]);
+  }
+  (double, double?) snap(List<double> source, List<double> targets) {
+    var best = tolerance + .000001;
+    double offset = 0;
+    double? guide;
+    for (final a in source) {
+      for (final b in targets) {
+        final distance = (a-b).abs();
+        if (distance < best) { best = distance; offset = b-a; guide = b; }
+      }
+    }
+    return (offset, guide);
+  }
+  final x = snap([moving.left, moving.center.dx, moving.right], xs);
+  final y = snap([moving.top, moving.center.dy, moving.bottom], ys);
+  return (delta: Offset(x.$1, y.$1), x: x.$2, y: y.$2);
+}
+
 Widget art(
   Project p, {
   bool thumbnail = false,
   String? selected,
+  Set<String> selectionIds = const {},
+  Color selectionColor = const Color(0xff4da981),
   void Function(PosterLayer)? select,
+  void Function(PosterLayer)? editText,
+  String? editingTextId,
+  TextEditingController? textController,
+  FocusNode? textFocus,
   void Function(PosterLayer, ScaleStartDetails)? start,
   void Function(ScaleUpdateDetails)? update,
   VoidCallback? end,
@@ -169,16 +251,17 @@ Widget art(
                     scale: l.scale,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => select?.call(l),
+                      onTap: editingTextId != null ? null : () => select?.call(l),
+                      onDoubleTap: editingTextId == null && editText != null && selected == l.id && l.type == LayerType.text ? () => editText(l) : null,
                       onScaleStart: start == null ? null : (d) => start(l, d),
                       onScaleUpdate: update,
                       onScaleEnd: (_) => end?.call(),
                       child: DecoratedBox(
                         position: DecorationPosition.foreground,
                         decoration: BoxDecoration(
-                          border: selected == l.id
+                          border: selected == l.id || selectionIds.contains(l.id)
                               ? Border.all(
-                                  color: const Color(0xff4da981),
+                                  color: selectionColor,
                                   width: 4 / l.scale,
                                 )
                               : null,
@@ -195,31 +278,29 @@ Widget art(
                                     const Icon(Icons.broken_image),
                               )
                             : SizedBox(
-                                width:
-                                    w *
-                                    (p.style == 7
-                                        ? switch (l.id) {
-                                            'caption0' ||
-                                            'caption4' ||
-                                            'caption5' => .48,
-                                            'caption1' => .19,
-                                            'caption6' => .26,
-                                            _ => .88,
-                                          }
-                                        : .88),
-                                child: Text(
-                                  l.text,
-                                  textScaler: TextScaler.noScaling,
-                                  textAlign: l.textAlign,
-                                  style: TextStyle(
-                                    fontFamily: l.fontFamily,
-                                    fontSize: l.fontSize,
-                                    color: l.textColor,
-                                    fontWeight: l.fontWeight,
-                                    letterSpacing: l.letterSpacing,
-                                    height: 1.15,
-                                  ),
-                                ),
+                                width: textLayerWidth(p, l),
+                                child: editingTextId == l.id && textController != null
+                                    ? TextField(
+                                        key: const ValueKey('inline-poster-text'),
+                                        controller: textController,
+                                        focusNode: textFocus,
+                                        style: layerTextStyle(l),
+                                        textAlign: l.textAlign,
+                                        minLines: 1,
+                                        maxLines: null,
+                                        textInputAction: TextInputAction.newline,
+                                        keyboardType: TextInputType.multiline,
+                                        decoration: const InputDecoration(
+                                          isCollapsed: true,
+                                          contentPadding: EdgeInsets.zero,
+                                          border: InputBorder.none,
+                                          enabledBorder: InputBorder.none,
+                                          focusedBorder: InputBorder.none,
+                                          filled: false,
+                                        ),
+                                      )
+                                    : Text(l.text, textScaler: TextScaler.noScaling,
+                                        textAlign: l.textAlign, style: layerTextStyle(l)),
                               ),
                       ),
                     ),
@@ -264,7 +345,29 @@ class _Editor extends State<Editor> {
   late Project p = Project.fromJsonString(widget.initial.toJsonString());
   String? selected;
   PosterLayer? get layer => p.layers.where((l) => l.id == selected).firstOrNull;
+  final chosen = <String>{};
+  bool multiSelect = false, snapEnabled = true;
+  Set<String> get selectionIds {
+    if (multiSelect) return chosen;
+    final l = layer;
+    if (l == null) return const {};
+    return l.groupId == null ? {l.id} : {
+      for (final item in p.layers) if (item.groupId == l.groupId) item.id,
+    };
+  }
+  List<PosterLayer> get activeLayers {
+    final ids = selectionIds;
+    return p.layers.where((l) => ids.contains(l.id)).toList();
+  }
   final undo = <String>[], redo = <String>[];
+  final textController = TextEditingController();
+  final textFocus = FocusNode();
+  String? editingTextId, beforeTextEdit;
+  bool get textEditing => editingTextId != null;
+  double? guideX, guideY;
+  Offset dragTranslation = Offset.zero, dragCenter = Offset.zero;
+  final dragStart = <String, (Offset, double, double)>{};
+  double? handleStartDistance, handleStartScale;
   final zoom = TransformationController();
   final capture = GlobalKey();
   bool pan = false, preview = false, dirty = true, working = false;
@@ -274,6 +377,8 @@ class _Editor extends State<Editor> {
   bool firstDragUpdate = false;
   @override
   void dispose() {
+    textController.dispose();
+    textFocus.dispose();
     zoom.dispose();
     super.dispose();
   }
@@ -292,75 +397,240 @@ class _Editor extends State<Editor> {
     record(s);
   }
 
+  void clearSelection() {
+    selected = null;
+    chosen.clear();
+    multiSelect = false;
+  }
+
   void history(List<String> from, List<String> to) => setState(() {
     to.add(p.toJsonString());
     p = Project.fromJsonString(from.removeLast());
-    selected = null;
+    clearSelection();
     dirty = true;
   });
+
+  Set<String> idsFor(PosterLayer l) => l.groupId == null ? {l.id} : {
+    for (final item in p.layers) if (item.groupId == l.groupId) item.id,
+  };
+
   void choose(PosterLayer l) {
-    before = null;
-    startScale = l.scale;
-    startAngle = l.rotation;
-    setState(() => selected = l.id);
+    if (textEditing) endText();
+    setState(() {
+      if (multiSelect) {
+        final ids = idsFor(l);
+        if (chosen.containsAll(ids)) {
+          chosen.removeAll(ids);
+        } else {
+          chosen.addAll(ids);
+        }
+        selected = chosen.lastOrNull;
+      } else {
+        selected = l.id;
+      }
+    });
+  }
+
+  void toggleMultiSelect() {
+    if (textEditing) endText();
+    setState(() {
+      if (multiSelect) {
+        multiSelect = false;
+        chosen.clear();
+      } else {
+        final ids = selectionIds;
+        multiSelect = true;
+        chosen..clear()..addAll(ids);
+      }
+    });
+  }
+
+  void groupSelection() {
+    final members = activeLayers;
+    if (members.length < 2 || members.any((l) => l.cutout == null)) return;
+    change(() {
+      final group = id();
+      for (final l in members) { l.groupId = group; }
+      multiSelect = false;
+      chosen.clear();
+      selected = members.last.id;
+    });
+  }
+
+  void ungroupSelection() {
+    final members = activeLayers;
+    if (members.length < 2 || layer?.groupId == null) return;
+    change(() {
+      for (final l in members) { l.groupId = null; }
+      clearSelection();
+    });
+  }
+
+  void centerSelection() {
+    final members = activeLayers;
+    if (members.isEmpty) return;
+    final delta = Offset(p.canvasWidth / 2, p.canvasHeight / 2) - selectionBounds(p, members).center;
+    change(() { for (final l in members) { l.position += delta; } });
+  }
+
+  void duplicateSelection() {
+    final members = activeLayers;
+    if (members.isEmpty) return;
+    change(() {
+      final newGroup = members.length > 1 ? id() : null;
+      final copies = [
+        for (final (i, l) in members.indexed)
+          l.copyWith(id: '${id()}-$i', position: l.position + const Offset(24,24))
+            ..groupId = newGroup,
+      ];
+      p.layers.addAll(copies);
+      clearSelection();
+      selected = copies.last.id;
+    });
+  }
+
+  void deleteSelection() {
+    final ids = selectionIds.toSet();
+    change(() { p.layers.removeWhere((l) => ids.contains(l.id)); clearSelection(); });
+  }
+
+  void beginText([PosterLayer? target]) {
+    if (textEditing) endText();
+    final snapshot = p.toJsonString();
+    final newLayer = target ?? PosterLayer(
+      id: id(), type: LayerType.text, text: '',
+      position: Offset(p.canvasWidth / 2, p.canvasHeight / 2),
+      fontSize: p.canvasWidth * .055,
+      textColor: p.backgroundColor.a > 0 && p.backgroundColor.computeLuminance() < .3
+          ? Colors.white : Colors.black,
+    );
+    setState(() {
+      beforeTextEdit = snapshot;
+      clearSelection();
+      panel = 1;
+      pan = false;
+      selected = newLayer.id;
+      if (target == null) p.layers.add(newLayer);
+      editingTextId = newLayer.id;
+      textController.value = TextEditingValue(
+        text: newLayer.text, selection: TextSelection.collapsed(offset: newLayer.text.length),
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && textEditing) textFocus.requestFocus();
+    });
+  }
+
+  void endText({bool cancel = false}) {
+    if (!textEditing) return;
+    final snapshot = beforeTextEdit!;
+    final target = editingTextId;
+    final value = textController.text;
+    textFocus.unfocus();
+    setState(() {
+      editingTextId = null;
+      beforeTextEdit = null;
+      if (cancel || value.trim().isEmpty) {
+        p = Project.fromJsonString(snapshot);
+        selected = p.layers.any((l) => l.id == target) ? target : null;
+      } else {
+        p.layers.firstWhere((l) => l.id == target).text = value;
+        record(snapshot);
+      }
+    });
   }
 
   void startDrag(PosterLayer l, ScaleStartDetails d) {
-    choose(l);
+    if (textEditing) return;
+    if (!selectionIds.contains(l.id)) choose(l);
+    if (!selectionIds.contains(l.id)) return;
+    startScale = l.scale;
+    startAngle = l.rotation;
+    final members = activeLayers;
+    dragCenter = selectionBounds(p, members).center;
+    dragStart
+      ..clear()
+      ..addEntries(members.map((l) => MapEntry(l.id, (l.position, l.scale, l.rotation))));
+    dragTranslation = Offset.zero;
     previousFocalPoint = d.focalPoint;
     firstDragUpdate = true;
   }
 
   void drag(ScaleUpdateDetails d) {
-    final l = layer;
     final previous = previousFocalPoint;
     final canvas = capture.currentContext?.findRenderObject() as RenderBox?;
     previousFocalPoint = d.focalPoint;
-    if (l == null || previous == null || canvas == null) return;
-    // The gesture detector is inside the layer's rotation and scale.
-    // Map both global points into the stable artboard coordinate system.
-    var delta =
-        canvas.globalToLocal(d.focalPoint) - canvas.globalToLocal(previous);
+    if (previous == null || canvas == null || dragStart.isEmpty || textEditing) return;
+    var delta = canvas.globalToLocal(d.focalPoint) - canvas.globalToLocal(previous);
     if (firstDragUpdate && delta == Offset.zero) {
-      // Flutter starts recognition after the touch slop is exceeded; the
-      // start and first update can have the same global focal point. Keep
-      // that first reported movement, undoing the layer's local transform.
-      final local = d.focalPointDelta * startScale;
-      delta = Offset(
-        local.dx * cos(startAngle) - local.dy * sin(startAngle),
-        local.dx * sin(startAngle) + local.dy * cos(startAngle),
-      );
+      delta = rotateOffset(d.focalPointDelta * startScale, startAngle);
     }
     firstDragUpdate = false;
     before ??= p.toJsonString();
+    dragTranslation += delta;
+    // Clamp a common factor, preserving each member's proportions.
+    final minFactor = dragStart.values.map((v) => .001 / v.$2).reduce(max);
+    final maxFactor = dragStart.values.map((v) => 100 / v.$2).reduce(min);
+    final factor = d.scale.clamp(minFactor, maxFactor);
     setState(() {
-      final pos = l.position + delta;
-      l.position = Offset(
-        pos.dx.clamp(0, p.canvasWidth.toDouble()),
-        pos.dy.clamp(0, p.canvasHeight.toDouble()),
-      );
-      l.scale = (startScale * d.scale).clamp(.001, 100);
-      l.rotation = startAngle + d.rotation;
+      final pivot = dragCenter + dragTranslation;
+      final clamped = Offset(pivot.dx.clamp(0, p.canvasWidth.toDouble()), pivot.dy.clamp(0, p.canvasHeight.toDouble()));
+      final members = activeLayers;
+      for (final l in members) {
+        final initial = dragStart[l.id];
+        if (initial == null) continue;
+        l.position = clamped + rotateOffset((initial.$1 - dragCenter) * factor, d.rotation);
+        l.scale = initial.$2 * factor;
+        l.rotation = initial.$3 + d.rotation;
+      }
+      guideX = guideY = null;
+      if (snapEnabled && d.pointerCount == 1) {
+        final ids = dragStart.keys.toSet();
+        final result = alignmentSnap(selectionBounds(p, members),
+          [for (final l in p.layers) if (!ids.contains(l.id)) selectionBounds(p, [l])],
+          Size(p.canvasWidth.toDouble(), p.canvasHeight.toDouble()), 6 / max(fit, .001));
+        for (final l in members) { l.position += result.delta; }
+        guideX = result.x;
+        guideY = result.y;
+      }
     });
   }
 
   void finish() {
     previousFocalPoint = null;
     firstDragUpdate = false;
-    final l = layer;
-    if (l == null) return;
+    dragStart.clear();
     setState(() {
-      final x = p.canvasWidth / 2, y = p.canvasHeight / 2;
-      l.position = Offset(
-        (l.position.dx - x).abs() * fit < 6 ? x : l.position.dx,
-        (l.position.dy - y).abs() * fit < 6 ? y : l.position.dy,
-      );
+      guideX = guideY = null;
       if (before != null) record(before!);
       before = null;
     });
   }
 
+  void startHandle(DragStartDetails d) {
+    final l = layer;
+    final canvas = capture.currentContext?.findRenderObject() as RenderBox?;
+    if (l == null || canvas == null) return;
+    before = p.toJsonString();
+    handleStartDistance = (canvas.globalToLocal(d.globalPosition) - l.position).distance;
+    handleStartScale = l.scale;
+  }
+
+  void resizeText(DragUpdateDetails d) {
+    final l = layer;
+    final canvas = capture.currentContext?.findRenderObject() as RenderBox?;
+    if (l == null || canvas == null || handleStartDistance == null || handleStartDistance! < .001) return;
+    final distance = (canvas.globalToLocal(d.globalPosition) - l.position).distance;
+    setState(() => l.scale = (handleStartScale! * distance / handleStartDistance!).clamp(.001, 100));
+  }
+
+  void endHandle() {
+    handleStartDistance = handleStartScale = null;
+    finish();
+  }
+
   Future<bool> save() async {
+    if (textEditing) endText();
     final name = await prompt(context, 'Project name', p.name);
     if (name == null || !mounted) return false;
     try {
@@ -376,6 +646,7 @@ class _Editor extends State<Editor> {
   }
 
   Future<void> leave() async {
+    if (textEditing) { endText(); return; }
     final nav = Navigator.of(context);
     if (preview) {
       setState(() => preview = false);
@@ -415,6 +686,7 @@ class _Editor extends State<Editor> {
   }
 
   Future<void> export(String type) async {
+    if (textEditing) endText();
     late Uint8List bytes;
     if (type == 'Cutout PNG' || type == 'Overlay PNG') {
       bytes = await layer!.cutout!.cutoutImage.readAsBytes();
@@ -460,6 +732,9 @@ class _Editor extends State<Editor> {
   @override
   Widget build(BuildContext context) {
     final l = layer;
+    final members = activeLayers;
+    final group = members.length > 1;
+    final scheme = Theme.of(context).colorScheme;
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= 960;
     final ratio = p.canvasWidth / p.canvasHeight;
@@ -499,11 +774,11 @@ class _Editor extends State<Editor> {
                 : width >= 405
                 ? const StudioBrand()
                 : width >= 360
-                ? const Icon(Icons.image_search_outlined, color: mint)
+                ? Icon(Icons.image_search_outlined, color: scheme.primary)
                 : null,
             titleSpacing: 0,
             actions: [
-              if (!preview) ...[
+              if (!preview && !textEditing) ...[
                 action(
                   'Undo',
                   Icons.undo,
@@ -519,7 +794,7 @@ class _Editor extends State<Editor> {
               action(
                 preview ? 'Edit' : 'Preview',
                 preview ? Icons.edit : Icons.visibility_outlined,
-                () => setState(() => preview = !preview),
+                () { if (textEditing) endText(); setState(() => preview = !preview); },
               ),
               PopupMenuButton<String>(
                 tooltip: 'Export',
@@ -530,17 +805,17 @@ class _Editor extends State<Editor> {
                     vertical: 9,
                   ),
                   decoration: BoxDecoration(
-                    color: mint,
-                    borderRadius: BorderRadius.circular(7),
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(28),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.download, size: 17, color: ink),
+                      Icon(Icons.download, size: 17, color: scheme.onPrimary),
                       if (width >= 330)
-                        const Text(
+                        Text(
                           ' Export',
                           style: TextStyle(
-                            color: ink,
+                            color: scheme.onPrimary,
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
                           ),
@@ -553,9 +828,9 @@ class _Editor extends State<Editor> {
                   for (final t in [
                     'PNG',
                     'JPG',
-                    if (l?.type == LayerType.product && l?.cutout != null)
+                    if (!group && l?.type == LayerType.product && l?.cutout != null)
                       'Cutout PNG',
-                    if (l?.type == LayerType.overlay && l?.cutout != null)
+                    if (!group && l?.type == LayerType.overlay && l?.cutout != null)
                       'Overlay PNG',
                   ])
                     PopupMenuItem(value: t, child: Text(t)),
@@ -568,7 +843,7 @@ class _Editor extends State<Editor> {
               Column(
                 children: [
                   if (working) const LinearProgressIndicator(),
-                  if (!preview)
+                  if (!preview && !textEditing)
                     Row(
                       children: [
                         const SizedBox(width: 10),
@@ -576,8 +851,8 @@ class _Editor extends State<Editor> {
                           flex: 3,
                           child: TextButton.icon(
                             style: TextButton.styleFrom(
-                              backgroundColor: field,
-                              foregroundColor: Colors.white,
+                              backgroundColor: scheme.surfaceContainerHigh,
+                              foregroundColor: scheme.onSurface,
                             ),
                             onPressed: () => tool('Canvas'),
                             iconAlignment: IconAlignment.end,
@@ -595,7 +870,15 @@ class _Editor extends State<Editor> {
                           Icons.view_quilt_outlined,
                           () => tool('Layout'),
                         ),
-                        action('Add text', Icons.title, () => tool('Text')),
+                        action('Add text', Icons.title, () => beginText()),
+                        action(
+                          multiSelect ? 'Exit multiple selection' : 'Select multiple', Icons.select_all,
+                          () => toggleMultiSelect(),
+                        ),
+                        action(
+                          snapEnabled ? 'Disable alignment snapping' : 'Enable alignment snapping',
+                          Icons.align_horizontal_center, () => setState(() => snapEnabled = !snapEnabled),
+                        ),
                         action(
                           'Toggle grid',
                           dots ? Icons.grid_on : Icons.grid_off,
@@ -605,11 +888,10 @@ class _Editor extends State<Editor> {
                     ),
                   Expanded(
                     child: Container(
-                      decoration: const BoxDecoration(
-                        color: field,
-                        border: Border.symmetric(
-                          horizontal: BorderSide(color: line),
-                        ),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: scheme.outlineVariant),
                       ),
                       child: CustomPaint(
                         painter: dots && !preview ? const GridDots() : null,
@@ -705,45 +987,54 @@ class _Editor extends State<Editor> {
                                                     selected: editing
                                                         ? selected
                                                         : null,
+                                                    selectionIds: editing ? selectionIds : const {},
+                                                    selectionColor: scheme.primary,
                                                     select: choose,
-                                                    start: startDrag,
-                                                    update: drag,
+                                                    editText: beginText,
+                                                    editingTextId: editing ? editingTextId : null,
+                                                    textController: textController,
+                                                    textFocus: textFocus,
+                                                    start: textEditing ? null : startDrag,
+                                                    update: textEditing ? null : drag,
                                                     end: finish,
                                                   ),
                                                 ),
                                               ),
-                                              if (editing &&
-                                                  l != null &&
-                                                  before != null)
-                                                IgnorePointer(
-                                                  child: Stack(
-                                                    children: [
-                                                      if ((l.position.dx -
-                                                                      p.canvasWidth /
-                                                                          2)
-                                                                  .abs() *
-                                                              fit <
-                                                          6)
-                                                        const Center(
-                                                          child:
-                                                              VerticalDivider(
-                                                                color: mint,
-                                                              ),
+                                              if (editing && !textEditing) ...[
+                                                if (guideX != null)
+                                                  Positioned(left: guideX! - .75 / max(fit,.001), top: 0, bottom: 0,
+                                                    child: IgnorePointer(child: ColoredBox(color: scheme.primary,
+                                                      child: SizedBox(width: 1.5 / max(fit,.001))))),
+                                                if (guideY != null)
+                                                  Positioned(top: guideY! - .75 / max(fit,.001), left: 0, right: 0,
+                                                    child: IgnorePointer(child: ColoredBox(color: scheme.primary,
+                                                      child: SizedBox(height: 1.5 / max(fit,.001))))),
+                                                if (group)
+                                                  Positioned.fromRect(rect: selectionBounds(p, members),
+                                                    child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(
+                                                      border: Border.all(color: scheme.primary, width: 1.5 / max(fit,.001)))))),
+                                                if (!group && l?.type == LayerType.text)
+                                                  for (final (i, point) in layerCorners(p, l!).indexed)
+                                                    Positioned(
+                                                      left: point.dx - 13 / max(fit,.001),
+                                                      top: point.dy - 13 / max(fit,.001),
+                                                      child: GestureDetector(
+                                                        key: ValueKey('text-resize-$i'),
+                                                        behavior: HitTestBehavior.opaque,
+                                                        onPanStart: startHandle, onPanUpdate: resizeText,
+                                                        onPanEnd: (_) => endHandle(), onPanCancel: endHandle,
+                                                        child: SizedBox(
+                                                          width: 26 / max(fit,.001), height: 26 / max(fit,.001),
+                                                          child: Center(child: Container(
+                                                            width: 10 / max(fit,.001), height: 10 / max(fit,.001),
+                                                            decoration: BoxDecoration(color: scheme.surface,
+                                                              shape: BoxShape.circle,
+                                                              border: Border.all(color: scheme.primary, width: 2 / max(fit,.001))),
+                                                          )),
                                                         ),
-                                                      if ((l.position.dy -
-                                                                      p.canvasHeight /
-                                                                          2)
-                                                                  .abs() *
-                                                              fit <
-                                                          6)
-                                                        const Center(
-                                                          child: Divider(
-                                                            color: mint,
-                                                          ),
-                                                        ),
-                                                    ],
-                                                  ),
-                                                ),
+                                                      ),
+                                                    ),
+                                              ],
                                             ],
                                           ),
                                         ),
@@ -758,19 +1049,40 @@ class _Editor extends State<Editor> {
                       ),
                     ),
                   ),
-                  if (!preview) ...[
-                    if (l == null || pan)
+                  if (textEditing)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      child: Row(children: [
+                        TextButton(onPressed: () => endText(cancel: true), child: const Text('Cancel')),
+                        const Spacer(),
+                        FilledButton.icon(onPressed: endText, icon: const Icon(Icons.check), label: const Text('Done')),
+                      ]),
+                    )
+                  else if (!preview) ...[
+                    if (multiSelect)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Row(children: [
+                          Expanded(child: Text('${members.length} selected', maxLines: 1)),
+                          FilledButton.tonalIcon(
+                            onPressed: members.length >= 2 && members.every((item) => item.cutout != null) ? groupSelection : null,
+                            icon: const Icon(Icons.group_work_outlined), label: const Text('Group'),
+                          ),
+                          action('Exit multiple selection', Icons.close, toggleMultiSelect),
+                        ]),
+                      ),
+                    if (l == null && !multiSelect || pan)
                       Row(
                         children: [
                           const SizedBox(width: 12),
-                          const Icon(Icons.circle, size: 7, color: mint),
+                          Icon(Icons.circle, size: 7, color: scheme.primary),
                           const SizedBox(width: 7),
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               'Ready to edit',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: mint, fontSize: 12),
+                              style: TextStyle(color: scheme.primary, fontSize: 12),
                             ),
                           ),
                           action(
@@ -803,61 +1115,37 @@ class _Editor extends State<Editor> {
                           ),
                         ],
                       ),
-                    if (l != null && !pan)
+                    if (l != null && !pan && !multiSelect)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           action(
                             'Clear selection',
                             Icons.close,
-                            () => setState(() => selected = null),
+                            () => setState(clearSelection),
                           ),
                           Expanded(
                             child: Padding(
                               padding: const EdgeInsets.only(left: 14),
                               child: Text(
-                                l.cutout == null
+                                group ? '${members.length} grouped' : l.cutout == null
                                     ? 'Text layer'
                                     : imageLayerLabel(p, l),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: mint,
+                                  color: scheme.primary,
                                 ),
                               ),
                             ),
                           ),
-                          action(
-                            'Center',
-                            Icons.center_focus_strong,
-                            () => change(
-                              () => l.position = Offset(
-                                p.canvasWidth / 2,
-                                p.canvasHeight / 2,
-                              ),
-                            ),
-                          ),
-                          action(
-                            'Duplicate',
-                            Icons.copy,
-                            () => change(() {
-                              final copy = l.copyWith(
-                                id: id(),
-                                position: l.position + const Offset(24, 24),
-                              );
-                              p.layers.add(copy);
-                              selected = copy.id;
-                            }),
-                          ),
-                          action(
-                            'Delete',
-                            Icons.delete_outline,
-                            () => change(() {
-                              p.layers.remove(l);
-                              selected = null;
-                            }),
-                          ),
+                          if (group) action('Ungroup', Icons.group_work_outlined, ungroupSelection),
+                          if (l.type == LayerType.text) action('Edit text', Icons.edit, () => beginText(l)),
+                          action('Center', Icons.center_focus_strong, centerSelection),
+                          action('Duplicate', Icons.copy, duplicateSelection),
+                          action('Delete', Icons.delete_outline, deleteSelection),
+
                         ],
                       ),
                     if (!wide)
@@ -873,11 +1161,11 @@ class _Editor extends State<Editor> {
                               'Text': Icons.title,
                               'Layers': Icons.layers_outlined,
                               'Background': Icons.palette_outlined,
-                              if (l != null) 'Transform': Icons.rotate_right,
-                              if (l?.type == LayerType.product &&
+                              if (l != null && !group) 'Transform': Icons.rotate_right,
+                              if (!group && l?.type == LayerType.product &&
                                   l?.cutout != null)
                                 'Refine': Icons.brush,
-                              if (l?.cutout != null) 'Adjust': Icons.tune,
+                              if (!group && l?.cutout != null) 'Adjust': Icons.tune,
                             }.entries)
                               TextButton(
                                 onPressed: () => tool(e.key),

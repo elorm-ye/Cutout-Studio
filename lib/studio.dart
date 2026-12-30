@@ -15,65 +15,6 @@ const micro = TextStyle(
 );
 const order = [7, 0, 1, 2, 3, 4, 5, 6];
 
-ThemeData studioTheme() {
-  const scheme = ColorScheme.dark(
-    primary: mint,
-    onPrimary: ink,
-    secondary: mint,
-    surface: panelColor,
-    surfaceContainer: field,
-    surfaceContainerHigh: field,
-    onSurface: Color(0xfff6f8f7),
-    onSurfaceVariant: muted,
-    outlineVariant: line,
-    secondaryContainer: Color(0xff344a3f),
-    onSecondaryContainer: mint,
-  );
-  return ThemeData(
-    colorScheme: scheme,
-    fontFamily: 'Inter',
-    scaffoldBackgroundColor: panelColor,
-    dividerColor: line,
-    iconTheme: const IconThemeData(size: 20, color: muted),
-    iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(
-        foregroundColor: muted,
-        disabledForegroundColor: const Color(0xff646a66),
-      ),
-    ),
-    appBarTheme: const AppBarTheme(
-      centerTitle: false,
-      backgroundColor: panelColor,
-      surfaceTintColor: Colors.transparent,
-      shape: Border(bottom: BorderSide(color: line)),
-    ),
-    navigationBarTheme: const NavigationBarThemeData(
-      height: 68,
-      backgroundColor: panelColor,
-      indicatorColor: Color(0xff344a3f),
-      labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 11)),
-    ),
-    bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: panelColor,
-      dragHandleColor: line,
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: field,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-    ),
-    sliderTheme: const SliderThemeData(
-      trackHeight: 4,
-      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7),
-    ),
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
-      ),
-    ),
-  );
-}
-
 class StudioBrand extends StatelessWidget {
   const StudioBrand({super.key});
   @override
@@ -84,17 +25,17 @@ class StudioBrand extends StatelessWidget {
         height: 34,
         decoration: BoxDecoration(
           color: mint,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: const Icon(Icons.image_search_outlined, color: ink, size: 21),
       ),
       const SizedBox(width: 10),
-      const Flexible(
+      Flexible(
         child: FittedBox(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              const Text(
                 'Cutout Studio',
                 style: TextStyle(
                   fontSize: 17,
@@ -104,7 +45,10 @@ class StudioBrand extends StatelessWidget {
               ),
               Text(
                 'PRODUCT POSTER MAKER',
-                style: TextStyle(fontSize: 8, letterSpacing: 1.5, color: muted),
+                style: TextStyle(
+                  fontSize: 8, letterSpacing: 1.2,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -117,25 +61,36 @@ class StudioBrand extends StatelessWidget {
 class LocalBadge extends StatelessWidget {
   const LocalBadge({super.key});
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: const Color(0xff283b32),
-      borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: const Color(0xff365042)),
-    ),
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    child: const Text(
-      '●  Local editing',
-      style: TextStyle(fontSize: 11, color: mint),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.offline_pin_rounded,
+              size: 14, color: scheme.onSecondaryContainer),
+          const SizedBox(width: 5),
+          Text(
+            'Local editing',
+            style: TextStyle(fontSize: 11, color: scheme.onSecondaryContainer),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class GridDots extends CustomPainter {
-  const GridDots();
+  final Color color;
+  const GridDots([this.color = const Color(0xff454c48)]);
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xff454c48);
+    final paint = Paint()..color = color;
     for (double x = 10; x < size.width; x += 19) {
       for (double y = 10; y < size.height; y += 19) {
         canvas.drawCircle(Offset(x, y), .8, paint);
@@ -144,7 +99,7 @@ class GridDots extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(GridDots old) => false;
+  bool shouldRepaint(GridDots old) => old.color != color;
 }
 
 class ImportCard extends StatelessWidget {
@@ -152,67 +107,68 @@ class ImportCard extends StatelessWidget {
   final bool home;
   const ImportCard({required this.onImport, this.home = false, super.key});
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: field,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: line),
-    ),
-    child: CustomPaint(
-      painter: home ? const GridDots() : null,
-      child: Padding(
-        padding: EdgeInsets.all(home ? 24 : 12),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xff34493e),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: const Icon(Icons.file_upload_outlined, color: mint),
-            ),
-            if (home) ...[
-              const SizedBox(height: 14),
-              const Text(
-                'Import product photos',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -.65,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: home ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(home ? 32 : 24),
+      child: CustomPaint(
+        painter: home
+            ? GridDots(scheme.onPrimaryContainer.withValues(alpha: .11))
+            : null,
+        child: Padding(
+          padding: EdgeInsets.all(home ? 22 : 14),
+          child: Column(
+            children: [
+              Container(
+                width: home ? 66 : 46,
+                height: home ? 66 : 46,
+                decoration: BoxDecoration(
+                  color: home ? scheme.primary : scheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(home ? 23 : 16),
+                ),
+                child: Icon(Icons.auto_awesome_mosaic_rounded,
+                  color: home
+                      ? scheme.onPrimary
+                      : scheme.onSecondaryContainer,
+                  size: home ? 32 : 25,
                 ),
               ),
-              const SizedBox(height: 6),
-              const Text(
-                'Remove backgrounds on your device and arrange your products on a poster.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: muted, fontSize: 13, height: 1.5),
-              ),
-            ],
-            const SizedBox(height: 14),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: ShadButton(
-                backgroundColor: mint,
-                foregroundColor: ink,
-                onPressed: onImport,
-                child: Text(
-                  home ? 'Create New Poster' : 'Import photos',
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: ink,
+              if (home) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Import product photos',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                    letterSpacing: -.9,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
+                const SizedBox(height: 7),
+                Text(
+                  'Remove backgrounds on your device and arrange your products on a poster.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: onImport,
+                icon: const Icon(Icons.add_photo_alternate_rounded),
+                label: Text(home ? 'Create New Poster' : 'Import photos'),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class TemplateTile extends StatelessWidget {
@@ -223,17 +179,21 @@ class TemplateTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = kTemplates[i], chosen = project?.style == i;
+    final scheme = Theme.of(context).colorScheme;
     final image = project?.layers
         .where((l) => l.type == LayerType.product && l.cutout != null)
         .firstOrNull
         ?.cutout;
     final color = i == 5 ? Colors.white : const Color(0xff211f1a);
     return Material(
-      color: field,
+      color: chosen ? scheme.secondaryContainer : scheme.surfaceContainerHigh,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(9),
-        side: BorderSide(color: chosen ? mint : line),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: chosen ? scheme.primary : scheme.outlineVariant,
+          width: chosen ? 2 : 1,
+        ),
       ),
       child: InkWell(
         onTap: onTap,
@@ -290,7 +250,7 @@ class TemplateTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
-                  color: chosen ? mint : Colors.white,
+                  color: chosen ? scheme.onSecondaryContainer : scheme.onSurface,
                 ),
               ),
             ),
@@ -355,7 +315,7 @@ extension _StudioPanels on _Editor {
   Widget assetsPanel() => ListView(
     padding: const EdgeInsets.all(16),
     children: [
-      const Text('PRODUCTS', style: micro),
+      Text('PRODUCTS', style: micro.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 12),
       ImportCard(onImport: () => tool('Photos')),
       const SizedBox(height: 8),
@@ -367,7 +327,7 @@ extension _StudioPanels on _Editor {
       for (final l in p.layers.where((l) => l.cutout != null))
         ListTile(
           contentPadding: EdgeInsets.zero,
-          selected: l.id == selected,
+          selected: selectionIds.contains(l.id),
           leading: Image.file(
             l.cutout!.cutoutImage,
             width: 40,
@@ -380,14 +340,16 @@ extension _StudioPanels on _Editor {
                 : 'Background removed',
             style: const TextStyle(fontSize: 11),
           ),
-          trailing: const Icon(Icons.check, size: 15, color: mint),
+          trailing: selectionIds.contains(l.id)
+              ? Icon(Icons.check_circle, size: 19, color: Theme.of(context).colorScheme.primary)
+              : null,
           onTap: () => rebuild(() {
-            selected = l.id;
+            choose(l);
             panel = 1;
           }),
         ),
       const SizedBox(height: 20),
-      const Text('TEMPLATES', style: micro),
+      Text('TEMPLATES', style: micro.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 12),
       GridView.count(
         crossAxisCount: 2,
@@ -402,18 +364,21 @@ extension _StudioPanels on _Editor {
         ],
       ),
       const SizedBox(height: 18),
-      const Text(
+      Text(
         'Your photos stay on this device.',
-        style: TextStyle(color: muted, fontSize: 12),
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
       ),
     ],
   );
 
   Widget inspectorPanel() {
     final l = layer;
+    final scheme = Theme.of(context).colorScheme;
+    final groupCount = activeLayers.length;
     Widget entry(String name, IconData icon) => ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, size: 18, color: mint),
+      leading: Icon(icon, size: 20, color: scheme.primary),
       title: Text(name),
       trailing: const Icon(Icons.chevron_right, size: 18),
       onTap: () => tool(name),
@@ -421,9 +386,16 @@ extension _StudioPanels on _Editor {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('PROPERTIES', style: micro),
+        Text('PROPERTIES', style: micro.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: 16),
-        if (l != null) ...[
+        if (groupCount > 1) ...[
+          ListTile(
+            leading: const Icon(Icons.group_work_outlined),
+            title: Text('$groupCount layers selected'),
+            subtitle: const Text('Move, resize or rotate them together on the canvas.'),
+            selected: true,
+          ),
+        ] else if (l != null) ...[
           if (l.cutout != null)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -499,9 +471,9 @@ extension _StudioPanels on _Editor {
               entry('Refine', Icons.brush_outlined),
           ],
         ] else
-          const Text(
+          Text(
             'Select a layer to edit its properties.',
-            style: TextStyle(color: muted),
+            style: TextStyle(color: scheme.onSurfaceVariant),
           ),
         const Divider(),
         const Text(
@@ -518,7 +490,7 @@ extension _StudioPanels on _Editor {
   }
 
   Widget frame(Widget canvas, bool wide) {
-    if (preview) return canvas;
+    if (preview || textEditing) return canvas;
     if (wide) {
       return Row(
         children: [
@@ -532,34 +504,52 @@ extension _StudioPanels on _Editor {
     }
     return Column(
       children: [
-        Row(
-          children: [
-            for (final (i, title) in ['Assets', 'Canvas', 'Inspector'].indexed)
-              Expanded(
-                child: InkWell(
-                  onTap: () => rebuild(() => panel = i),
-                  child: Container(
-                    alignment: Alignment.center,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: panel == i ? mint : line,
-                          width: panel == i ? 2 : 1,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+          child: Material(
+            borderRadius: BorderRadius.circular(26),
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  for (final (i, title) in ['Assets', 'Canvas', 'Inspector'].indexed)
+                    Expanded(
+                      child: Semantics(
+                        selected: panel == i,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(22),
+                          onTap: () => rebuild(() => panel = i),
+                          child: AnimatedContainer(
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 200),
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.center,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: panel == i
+                                  ? Theme.of(context).colorScheme.secondaryContainer
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(panel == i ? 22 : 15),
+                            ),
+                            child: Text(
+                              title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: panel == i
+                                    ? Theme.of(context).colorScheme.onSecondaryContainer
+                                    : Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: panel == i ? mint : muted,
-                      ),
-                    ),
-                  ),
-                ),
+                ],
               ),
-          ],
+            ),
+          ),
         ),
         Expanded(
           child: switch (panel) {
@@ -602,7 +592,7 @@ class _Adjustments extends State<Adjustments> {
             Expanded(
               child: Text(
                 labels[i],
-                style: const TextStyle(fontSize: 12, color: muted),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
             ),
             Text(

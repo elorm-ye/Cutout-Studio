@@ -175,6 +175,9 @@ class PosterLayer {
   bool flipHorizontal;
   bool flipVertical;
 
+  // Optional editor-only group ID. Older project JSON omits this key.
+  String? groupId;
+
   // Shared image data for products and overlays. Overlay bounds cover the full image.
   ProductCutout? cutout;
 
@@ -200,6 +203,7 @@ class PosterLayer {
     this.flipHorizontal = false,
     this.flipVertical = false,
     this.cutout,
+    this.groupId,
     this.text = '',
     this.fontFamily = 'Inter',
     this.fontSize = 32.0,
@@ -222,6 +226,7 @@ class PosterLayer {
     bool? flipHorizontal,
     bool? flipVertical,
     ProductCutout? cutout,
+    String? groupId,
     String? text,
     String? fontFamily,
     double? fontSize,
@@ -243,6 +248,7 @@ class PosterLayer {
       flipHorizontal: flipHorizontal ?? this.flipHorizontal,
       flipVertical: flipVertical ?? this.flipVertical,
       cutout: cutout ?? this.cutout,
+      groupId: groupId ?? this.groupId,
       text: text ?? this.text,
       fontFamily: fontFamily ?? this.fontFamily,
       fontSize: fontSize ?? this.fontSize,
@@ -268,6 +274,7 @@ class PosterLayer {
       'flipHorizontal': flipHorizontal ? 1 : 0,
       'flipVertical': flipVertical ? 1 : 0,
       'cutout': cutout?.toJson(),
+      if (groupId != null) 'groupId': groupId,
       'text': text,
       'fontFamily': fontFamily,
       'fontSize': fontSize,
@@ -294,6 +301,7 @@ class PosterLayer {
       zIndex: json['zIndex'] as int,
       flipHorizontal: (json['flipHorizontal'] as int) == 1,
       flipVertical: (json['flipVertical'] as int) == 1,
+      groupId: json['groupId'] as String?,
       text: json['text'] as String? ?? '',
       fontFamily: json['fontFamily'] as String? ?? 'Inter',
       fontSize: (json['fontSize'] as num).toDouble(),
