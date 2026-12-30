@@ -420,16 +420,29 @@ class _Editor extends State<Editor> {
     });
   }
 
-  Future<void> pickColorAt(Offset position) async {
+  Future<void> pickColorAt(Offset globalPosition) async {
     final target = colorPickTarget;
     if (target == null || colorSampling) return;
     final generation = colorPickGeneration;
     setState(() => colorSampling = true);
     try {
+      // Ensure the exact rendered image is decoded instead of picking its
+      // temporary empty or error placeholder. Existing images are cached.
+      for (final item in p.layers) {
+        if (!mounted || generation != colorPickGeneration) return;
+        if (item.cutout == null) continue;
+        Object? failure;
+        await precacheImage(FileImage(item.cutout!.cutoutImage), context,
+            onError: (e, _) => failure = e);
+        if (failure != null) throw StateError('Image not ready');
+      }
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || generation != colorPickGeneration) return;
       final boundary = capture.currentContext?.findRenderObject() as RenderPosterCapture?;
-      final color = await boundary?.sampleColor(position);
+      // Map through the boundary itself, accounting for the viewer's
+      // aspect-fit, zoom, pan and system/keyboard insets.
+      final color = boundary == null ? null :
+          await boundary.sampleColor(boundary.globalToLocal(globalPosition));
       if (!mounted || generation != colorPickGeneration) return;
       if (color == null) {
         message(context, 'Tap a visible colour, not a transparent area.');
@@ -1109,7 +1122,7 @@ class _Editor extends State<Editor> {
                                                   child: GestureDetector(
                                                     key: const ValueKey('poster-eyedropper-target'),
                                                     behavior: HitTestBehavior.opaque,
-                                                    onTapUp: colorSampling ? null : (d) => pickColorAt(d.localPosition),
+                                                    onTapUp: colorSampling ? null : (d) => pickColorAt(d.globalPosition),
                                                     child: const SizedBox.expand(),
                                                   ),
                                                 ),

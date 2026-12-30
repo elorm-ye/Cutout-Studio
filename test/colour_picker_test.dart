@@ -99,10 +99,15 @@ void main() {
       ]);
     await t.pumpWidget(MaterialApp(home: Editor(p)));
     await t.pumpAndSettle();
-    // Let the file decode before sampling the poster.
-    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
-    await t.pumpAndSettle();
     final image = find.byWidgetPredicate((w) => w is Image && w.width == 240);
+    final raw = find.descendant(of: image, matching: find.byType(RawImage));
+    for (var i = 0; i < 100; i++) {
+      if (raw.evaluate().isNotEmpty && t.widget<RawImage>(raw.first).image != null) break;
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect(t.widget<RawImage>(raw.first).image, isNotNull);
+    await t.pumpAndSettle();
     final target = find.byKey(const ValueKey('poster-eyedropper-target'));
     Future<void> tap(Finder f) async {
       await t.ensureVisible(f.first);
@@ -112,7 +117,16 @@ void main() {
     }
     Future<void> sampleImage() async {
       expect(target, findsOneWidget);
-      await t.tapAt(t.getCenter(image));
+      final boundary = t.renderObject<RenderPosterCapture>(find.byType(PosterCapture));
+      final global = t.getCenter(image);
+      // Prove the visible image is painted at this exact artboard pixel.
+      final local = boundary.globalToLocal(global);
+      expect(local.dx, closeTo(270, 1));
+      expect(local.dy, closeTo(300, 1));
+      await t.runAsync(() async {
+        expect(await boundary.sampleColor(local), const Color(0xffff1e82));
+      });
+      await t.tapAt(global);
       await t.pump();
       for (var i = 0; i < 100 && target.evaluate().isNotEmpty; i++) {
         await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
